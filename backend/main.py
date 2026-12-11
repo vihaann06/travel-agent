@@ -9,7 +9,8 @@ from . import models
 from .database import fetch_all, fetch_one, get_db
 from .seed import seed_if_empty
 from .services import llm, queries
-from .services.workflow import WorkflowError, WorkflowResult, handle_incoming_email
+from .services.workflow import (CommunicationResult, ManagerResult, WorkflowError, WorkflowResult, handle_incoming_email,
+                                handle_manager_email, retry_communication)
 from .services.options import evaluate_trip_options
 from .services.policy import load_policy
 
@@ -113,6 +114,31 @@ def submit_email(thread_id: int, email: EmailIn):
 def new_thread(req: NewThreadIn):
     """Simulated inbound email that opens a new thread and trip for an existing employee."""
     return handle_incoming_email(employee_id=req.employee_id, subject=req.subject, body=req.body)
+
+
+class ManagerEmailIn(BaseModel):
+    sender: str
+    body: str
+    trip_id: int | None = None  # the thread the reply belongs to (like an In-Reply-To header); validated against the approval
+
+
+@app.post("/api/manager-emails", response_model=ManagerResult)
+def manager_email(req: ManagerEmailIn):
+    """Simulated inbound email from a manager. Parsed and executed deterministically (APPROVE <id> / REJECT <id>)."""
+    return handle_manager_email(sender=req.sender, body=req.body, trip_id=req.trip_id)
+
+
+@app.post("/api/communications/{communication_id}/retry", response_model=CommunicationResult)
+def retry_comm(communication_id: int):
+    """Re-compose and deliver a failed email from its stored context. Never repeats a booking or approval."""
+    return retry_communication(communication_id)
+
+
+@app.get("/api/trips/{trip_id}/communications", response_model=list[models.CommunicationOut])
+def trip_communications(trip_id: int):
+    with get_db() as conn:
+        return fetch_all(conn, "SELECT id, kind, status, error, recipient, approval_id, created_at, sent_at FROM communications "
+                               "WHERE trip_id = ? ORDER BY id", (trip_id,))
 
 
 @app.get("/api/employees", response_model=list[models.Employee])

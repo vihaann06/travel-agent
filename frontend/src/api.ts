@@ -1,4 +1,4 @@
-import type { Employee, OptionsResult, ThreadDetail, ThreadSummary, TripEvent, WorkflowResult } from "./types";
+import type { Communication, Employee, ManagerResult, OptionsResult, ThreadDetail, ThreadSummary, TripEvent, WorkflowResult } from "./types";
 
 export class ApiError extends Error {}
 
@@ -28,3 +28,7 @@ export const fetchHealth = () => request<{ status: string; llm_configured: boole
 export const sendReply = (threadId: number, body: string) => post<WorkflowResult>(`/api/threads/${threadId}/emails`, { body });
 export const sendNewEmail = (employee_id: number, subject: string, body: string) =>
   post<WorkflowResult>("/api/threads", { employee_id, subject, body });
+export const sendManagerEmail = (sender: string, body: string, trip_id: number) =>
+  post<ManagerResult>("/api/manager-emails", { sender, body, trip_id });
+export const fetchCommunications = (tripId: number) => request<Communication[]>(`/api/trips/${tripId}/communications`);
+export const retryCommunication = (id: number) => post<{ communication_id: number; status: string }>(`/api/communications/${id}/retry`, {});

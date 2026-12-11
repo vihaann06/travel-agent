@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchEmployees, fetchEvents, fetchHealth, fetchThread, fetchThreads, sendNewEmail, sendReply } from "./api";
 import { label, localTime, money, utcStamp } from "./format";
+import Approvals from "./Approvals";
 import PolicyEvaluations from "./PolicyEvaluations";
 import type { Employee, ThreadDetail, ThreadSummary, TripDetail, TripEvent, WorkflowResult } from "./types";
 
@@ -126,6 +127,14 @@ const EVENT_LABELS: Record<string, (p: any) => string> = {
   "approval.requested": (p) => `Manager approval #${p.approval_id} requested for flight #${p.flight_id}`,
   "booking.confirmed": (p) => `Booked flight #${p.flight_id}${p.booked_price != null ? ` at ${money(p.booked_price)}` : ""} (simulated)`,
   "outbox.queued": (p) => `Manager email queued to ${p.recipient}`,
+  "approval.approved": (p) => `Manager approved approval #${p.approval_id} (booking #${p.booking_id})`,
+  "approval.rejected": (p) => `Manager rejected approval #${p.approval_id}`,
+  "approval.invalidated": (p) => `Approval #${p.approval_id} invalidated: ${label(String(p.reason))}`,
+  "approval.command_refused": (p) => `Manager command refused (${label(String(p.reason))}): ${p.message}`,
+  "manager.email_received": (p) => `Manager email received from ${p.sender}`,
+  "booking.replaced": (p) => `Reservation replaced: flight #${p.original_flight_id} → #${p.replacement_flight_id} (${(p.incremental_cost_cents >= 0 ? "+" : "-")}$${Math.abs(p.incremental_cost_cents / 100).toFixed(2)})`,
+  "booking.cancelled": (p) => `Booking #${p.booking_id} cancelled (simulated full refund $${(p.refund_cents / 100).toFixed(2)})`,
+  "trip.cancelled": () => "Trip cancelled",
   "agent.error": (p) => `Error during ${p.phase}: ${p.error}${p.state_committed ? " (state was saved; nothing was repeated)" : ""}`,
 };
 
@@ -153,9 +162,10 @@ function Field({ name, value }: { name: string; value: React.ReactNode }) {
   );
 }
 
-function TripPanel({ trip, version }: { trip: TripDetail | null; version: number }) {
+function TripPanel({ trip, version, onChanged }: { trip: TripDetail | null; version: number; onChanged: () => Promise<void> }) {
   if (!trip) return <aside className="panel details"><h2>Trip</h2><p className="muted">No trip linked.</p></aside>;
   const b = trip.booking;
+  const pendingChange = trip.approvals.some((a) => a.status === "pending" && a.kind === "replacement");
   const notes = trip.preferences.notes as string | undefined;
   return (
     <aside className="panel details">
@@ -174,18 +184,35 @@ function TripPanel({ trip, version }: { trip: TripDetail | null; version: number
         </dl>
       </section>
       <section>
-        <h3>Booking</h3>
+        <h3>Reservation (simulated)</h3>
         {b && b.flight ? (
           <dl>
-            <Field name="Status" value={b.status} />
+            <Field name="Status" value={<strong>Confirmed</strong>} />
             <Field name="Flight" value={`${b.flight.airline} ${b.flight.flight_number}`} />
             <Field name="Route" value={`${b.flight.origin} → ${b.flight.destination} (${label(b.flight.cabin)})`} />
             <Field name="Departs" value={localTime(b.flight.departure_time)} />
             <Field name="Arrives" value={localTime(b.flight.arrival_time)} />
-            <Field name="Booked price" value={money(b.booked_price)} />
+            <Field name="Fare" value={money(b.booked_price)} />
           </dl>
-        ) : <p className="muted">No booking yet.</p>}
+        ) : <p className="muted">{trip.status === "cancelled" ? "Trip cancelled: no active reservation." : "No confirmed reservation."}</p>}
+        {b && pendingChange && <div className="notice notice-info">Original reservation remains confirmed while a replacement is awaiting manager approval.</div>}
+        {trip.bookings.length > 0 && (
+          <details open={trip.bookings.length > 1}>
+            <summary>Booking history ({trip.bookings.length})</summary>
+            <ul className="history">
+              {[...trip.bookings].reverse().map((x) => (
+                <li key={x.id}>
+                  <span className={`badge badge-bk-${x.status}`}>{x.status}</span> #{x.id} {x.flight && `${x.flight.flight_number} ${x.flight.origin}→${x.flight.destination}`} · {money(x.booked_price)}
+                  {x.change?.incremental_cost_cents != null && <span className="muted"> · change {x.change.incremental_cost_cents >= 0 ? "+" : "-"}${Math.abs(x.change.incremental_cost_cents / 100).toFixed(2)}</span>}
+                  {x.replaced_by_booking_id && <span className="muted"> · replaced by #{x.replaced_by_booking_id}</span>}
+                  {x.closed_at && <div className="muted">{x.status} {utcStamp(x.closed_at)}</div>}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
       </section>
+      <section><h3>Pending approvals</h3><Approvals trip={trip} version={version} onChanged={onChanged} /></section>
       <section><h3>Policy evaluations</h3><PolicyEvaluations tripId={trip.id} version={version} /></section>
       <section><h3>Decision history</h3><DecisionHistory tripId={trip.id} version={version} /></section>
     </aside>
@@ -232,7 +259,7 @@ export default function App() {
       </div>
       <ThreadList threads={threads} selected={selected} onSelect={setSelected} onNew={() => setComposing(true)} />
       {thread ? <Conversation thread={thread} onSent={onSent} /> : <main className="panel"><p className="muted">Select a thread.</p></main>}
-      <TripPanel trip={thread?.trip ?? null} version={version} />
+      <TripPanel trip={thread?.trip ?? null} version={version} onChanged={() => onSent({ thread_id: thread?.id ?? -1 } as WorkflowResult)} />
       {composing && <NewEmailDialog onClose={() => setComposing(false)} onSent={onSent} />}
     </div>
   );

@@ -35,10 +35,12 @@ def env(tmp_path, monkeypatch):
     return fake
 
 
-def interp(intent="provide_information", updates=None, hard=None, soft=None, removed=(), authorizes=False, selected=None):
+def interp(intent="provide_information", updates=None, hard=None, soft=None, removed=(), authorizes=False, selected=None,
+           authorizes_cancellation=False, date_certainty="specific"):
     return EmailInterpretation(intent=intent, constraint_updates=ConstraintUpdates(**(updates or {})),
                                hard_requirements=HardRequirements(**(hard or {})), soft_preferences=SoftPreferences(**(soft or {})),
-                               removed_constraints=list(removed), authorizes_booking=authorizes, selected_flight_id=selected, summary="t")
+                               removed_constraints=list(removed), authorizes_booking=authorizes, selected_flight_id=selected, summary="t",
+                               authorizes_cancellation=authorizes_cancellation, date_certainty=date_certainty)
 
 
 def q(sql, *p):
@@ -89,14 +91,14 @@ def test_explicit_booking_authorization_books(env):
     assert last_ctx(env)["booking"]["confirmed"] is True
     # duplicate: a second authorization on the same trip never books again and leaves the reservation alone
     env.queue += [interp("confirm_booking", authorizes=True)]
-    assert send("book it again", thread_id=r.thread_id).action == "booked_trip_no_change"
+    assert send("book it again", thread_id=r.thread_id).action == "propose_options"  # no flight named, no change asked: only alternatives
     assert q("SELECT COUNT(*) n FROM bookings WHERE trip_id = 7")[0]["n"] == 1
     assert q("SELECT available_seats s FROM flights WHERE id = 13")[0]["s"] == seats - 1
 
 
 # 4: "Option 2" resolves against the stored proposal (seeded thread 2: [AA177 #4, B6 915 #2, DL2417 #1])
 def test_selection_resolves_against_previous_proposal(env):
-    env.queue += [interp("select_flight", selected=2)]
+    env.queue += [interp("select_flight", selected=2, authorizes=True)]
     r = send("Option 2 please", thread_id=2)
     assert r.action == "booking_confirmed"
     assert q("SELECT flight_id FROM bookings WHERE trip_id = 2")[0]["flight_id"] == 2
@@ -158,8 +160,9 @@ def test_policy_exception_creates_pending_approval_not_booking(env):
     assert q("SELECT status FROM trips WHERE id = ?", r.trip_id)[0]["status"] == "awaiting_approval"
     box = q("SELECT * FROM outbox")[0]
     assert box["recipient"] == "maria.chen@acme-corp.example" and f"APPROVE {ap['id']}" in box["body"] and f"REJECT {ap['id']}" in box["body"]
-    assert [c["action"] for c in env.contexts] == ["approval_requested", "manager_approval_request"]
-    assert "seven days" in " ".join(env.contexts[1]["approval"]["exceptions"]) or "7 days" in " ".join(env.contexts[1]["approval"]["exceptions"])
+    assert [c["action"] for c in env.contexts] == ["manager_approval_request", "approval_requested"]  # manager first
+    assert "7 days" in " ".join(env.contexts[0]["approval"]["exceptions"])
+    assert env.contexts[0]["required_text"] == [f"To approve, reply with exactly: APPROVE {ap['id']}", f"To reject, reply with exactly: REJECT {ap['id']}"]
     # asking again does not create a second request
     env.queue += [interp("confirm_booking", authorizes=True)]
     assert send("any update?", thread_id=r.thread_id).action == "approval_already_pending"
@@ -171,7 +174,7 @@ def test_exception_proposed_without_authorization_then_selected(env):
     r = send("BOS to ORD on the 10th", employee_id=4, subject="Urgent 2")
     assert r.action == "propose_exception" and last_ctx(env)["options"][0]["requires_manager_approval"]
     assert q("SELECT COUNT(*) n FROM approvals")[0]["n"] == 0
-    env.queue += [interp("select_flight", selected=18)]
+    env.queue += [interp("select_flight", selected=18, authorizes=True)]
     r2 = send("Option 1", thread_id=r.thread_id)
     assert r2.action == "approval_requested" and q("SELECT COUNT(*) n FROM bookings")[0]["n"] == 1
 
@@ -193,9 +196,9 @@ def test_unsupported_airport_asks_clarification(env):
 
 def test_booked_trip_is_preserved_on_modification_request(env):
     env.queue += [interp("modify_trip", {"departure_date": "2026-12-23"})]
-    assert send("move my flight a day later", thread_id=3).action == "booked_trip_no_change"
+    assert send("move my flight a day later", thread_id=3).action == "explain_no_viable_flights"  # explores only; nothing changes
     t = q("SELECT departure_date d, revision r FROM trips WHERE id = 3")[0]
-    assert t["d"] == "2026-12-22" and t["r"] == 2
+    assert t["d"] == "2026-12-23" and t["r"] == 3  # constraints changed -> new revision; reservation untouched
     assert q("SELECT status FROM bookings WHERE trip_id = 3")[0]["status"] == "confirmed"
 
 
@@ -217,7 +220,7 @@ def test_sold_out_between_proposal_and_booking(env):
     from backend.database import get_db
     with get_db() as conn:
         conn.execute("UPDATE flights SET available_seats = 0 WHERE id = 2")
-    env.queue += [interp("select_flight", selected=2)]
+    env.queue += [interp("select_flight", selected=2, authorizes=True)]
     r = send("Option 2", thread_id=2)
     assert r.action == "booking_failed" and last_ctx(env)["booking"]["confirmed"] is False
     assert q("SELECT COUNT(*) n FROM bookings WHERE trip_id = 2")[0]["n"] == 0
@@ -225,7 +228,7 @@ def test_sold_out_between_proposal_and_booking(env):
 
 # failure handling
 def test_compose_failure_does_not_rebook(env, monkeypatch):
-    env.queue += [interp("select_flight", selected=2)]
+    env.queue += [interp("select_flight", selected=2, authorizes=True)]
     monkeypatch.setattr(llm, "compose_email", lambda ctx: (_ for _ in ()).throw(llm.LLMError("boom")))
     with pytest.raises(llm.LLMError):
         send("Option 2", thread_id=2)
@@ -234,9 +237,9 @@ def test_compose_failure_does_not_rebook(env, monkeypatch):
     err = [e for e in q("SELECT payload_json p FROM events WHERE event_type = 'agent.error'")]
     assert err and '"state_committed": true' in err[0]["p"]
     # the trip is now booked, so a follow-up never books again
-    env.queue += [interp("select_flight", selected=2)]
+    env.queue += [interp("select_flight", selected=2, authorizes=True)]
     monkeypatch.setattr(llm, "compose_email", env.compose_email)
-    assert send("Option 2", thread_id=2).action == "booked_trip_no_change"
+    assert send("Option 2", thread_id=2).action == "booked_trip_status"  # already on that flight
     assert q("SELECT COUNT(*) n FROM bookings WHERE trip_id = 2")[0]["n"] == 1
 
 
@@ -262,7 +265,7 @@ def test_decision_history_events_and_api(tmp_path, monkeypatch):
         tid = r.json()["trip_id"]
         types = [e["event_type"] for e in c.get(f"/api/trips/{tid}/events").json()]
         assert types == ["email.received", "agent.interpreted", "proposal.created", "agent.decision", "email.sent"]
-        fake.queue += [interp("select_flight", selected=11)]
+        fake.queue += [interp("select_flight", selected=11, authorizes=True)]
         r = c.post(f"/api/threads/{r.json()['thread_id']}/emails", json={"body": "Option 2"})
         assert r.json()["action"] == "booking_confirmed"
         assert c.get(f"/api/trips/{tid}").json()["booking"]["flight_id"] == 11

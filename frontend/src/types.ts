@@ -13,14 +13,34 @@ export interface Message {
 }
 export interface Booking {
   id: number; trip_id: number; flight_id: number; booked_price: number;
-  status: string; created_at: string; flight: Flight | null;
+  status: "confirmed" | "replaced" | "cancelled"; created_at: string; flight: Flight | null;
+  replaces_booking_id: number | null; replaced_by_booking_id: number | null; closed_at: string | null;
+  change: { incremental_cost_cents?: number; original_fare_cents?: number; new_fare_cents?: number } | null;
+}
+export interface Approval {
+  id: number; trip_id: number; trip_revision: number; flight_id: number; approver_id: number;
+  status: "pending" | "approved" | "rejected" | "invalidated"; kind: "new_booking" | "replacement";
+  created_at: string; approved_price_cents: number | null; manager_email_status: "pending" | "queued" | "failed";
+  decided_at: string | null; decided_by: string | null; invalidated_reason: string | null;
+  flight: Flight | null; approver_name: string; approver_email: string;
+  exceptions: { rule_id: string; exception_amount_cents: number; explanation: string }[];
+  employee_authorized: boolean; original_price_cents: number | null; incremental_cost_cents: number | null;
+  manager_email: { subject: string; body: string; created_at: string } | null;
+}
+export interface Communication {
+  id: number; kind: string; status: "pending" | "sent" | "failed"; error: string | null;
+  recipient: string; approval_id: number | null; created_at: string; sent_at: string | null;
+}
+export interface ManagerResult {
+  action: string; approval_id: number | null; trip_id: number | null; booking_id: number | null;
+  message: string | null; reason: string | null;
 }
 export interface TripDetail {
   id: number; employee_id: number; origin: string | null; destination: string | null;
   departure_date: string | null; arrival_before: string | null; cabin_preference: Cabin | null;
   preferences: Record<string, unknown>; status: string; revision: number;
   created_at: string; updated_at: string; thread_id: number | null;
-  employee: Employee; manager: Employee | null; booking: Booking | null; approvals: unknown[];
+  employee: Employee; manager: Employee | null; booking: Booking | null; bookings: Booking[]; approvals: Approval[];
 }
 export interface ThreadSummary {
   id: number; subject: string; employee_id: number; employee_name: string; trip_id: number | null;

@@ -50,9 +50,13 @@ class Booking(BaseModel):
     trip_id: int
     flight_id: int
     booked_price: float
-    status: Literal["confirmed", "cancelled"]
+    status: Literal["confirmed", "replaced", "cancelled"]
     created_at: str
     flight: Flight | None = None
+    replaces_booking_id: int | None = None
+    replaced_by_booking_id: int | None = None
+    closed_at: str | None = None
+    change: dict[str, Any] | None = None  # replacement audit (original/new flight + fare, incremental cost)
 
 
 class Approval(BaseModel):
@@ -61,9 +65,34 @@ class Approval(BaseModel):
     trip_revision: int
     flight_id: int
     approver_id: int
-    status: Literal["pending", "approved", "rejected"]
+    status: Literal["pending", "approved", "rejected", "invalidated"]
     reason: str | None
     created_at: str
+    kind: Literal["new_booking", "replacement"] = "new_booking"
+    replaces_booking_id: int | None = None
+    approved_price_cents: int | None = None
+    manager_email_status: Literal["pending", "queued", "failed"] = "queued"
+    decided_at: str | None = None
+    decided_by: str | None = None
+    invalidated_reason: str | None = None
+    executed_booking_id: int | None = None
+
+
+class ManagerEmail(BaseModel):
+    subject: str
+    body: str
+    created_at: str
+
+
+class ApprovalDetail(Approval):
+    flight: Flight | None = None
+    approver_name: str
+    approver_email: str
+    exceptions: list[dict[str, Any]] = []   # snapshot: [{rule_id, exception_amount_cents, explanation}]
+    employee_authorized: bool = False
+    original_price_cents: int | None = None
+    incremental_cost_cents: int | None = None
+    manager_email: ManagerEmail | None = None
 
 
 class Trip(BaseModel):
@@ -85,8 +114,9 @@ class TripDetail(Trip):
     thread_id: int | None
     employee: Employee
     manager: Employee | None
-    booking: Booking | None
-    approvals: list[Approval]
+    booking: Booking | None           # the currently confirmed reservation, if any
+    bookings: list[Booking] = []      # full history: confirmed, replaced, cancelled
+    approvals: list[ApprovalDetail]
 
 
 class ThreadSummary(BaseModel):
@@ -233,3 +263,14 @@ class EventOut(BaseModel):
     event_type: str
     created_at: str
     payload: dict[str, Any]
+
+
+class CommunicationOut(BaseModel):
+    id: int
+    kind: str
+    status: Literal["pending", "sent", "failed"]
+    error: str | None
+    recipient: str
+    approval_id: int | None
+    created_at: str
+    sent_at: str | None

@@ -52,14 +52,28 @@ def get_trip(conn, trip_id: int) -> dict | None:
     trip["manager"] = get_employee(conn, employee["manager_id"])
     thread = fetch_one(conn, "SELECT id FROM threads WHERE trip_id = ?", (trip_id,))
     trip["thread_id"] = thread["id"] if thread else None
-    booking = fetch_one(
-        conn, "SELECT * FROM bookings WHERE trip_id = ? ORDER BY (status = 'confirmed') DESC, id DESC LIMIT 1", (trip_id,)
-    )
-    if booking:
-        booking["flight"] = get_flight(conn, booking["flight_id"])
-    trip["booking"] = booking
-    trip["approvals"] = fetch_all(conn, "SELECT * FROM approvals WHERE trip_id = ? ORDER BY id", (trip_id,))
+    history = fetch_all(conn, "SELECT * FROM bookings WHERE trip_id = ? ORDER BY id", (trip_id,))
+    for b in history:
+        b["flight"] = get_flight(conn, b["flight_id"])
+        b["change"] = json.loads(b.pop("change_json")) if b.get("change_json") else None
+    trip["bookings"] = history
+    trip["booking"] = next((b for b in history if b["status"] == "confirmed"), None)
+    trip["approvals"] = [_approval_detail(conn, a) for a in fetch_all(conn, "SELECT * FROM approvals WHERE trip_id = ? ORDER BY id", (trip_id,))]
     return trip
+
+
+def _approval_detail(conn, a: dict) -> dict:
+    mgr = get_employee(conn, a["approver_id"]) or {"name": "?", "email": "?"}
+    a["approver_name"], a["approver_email"] = mgr["name"], mgr["email"]
+    a["flight"] = get_flight(conn, a["flight_id"])
+    a["exceptions"] = json.loads(a.pop("exceptions_json") or "[]")
+    a["employee_authorized"] = a.pop("authorization_json") is not None
+    orig = fetch_one(conn, "SELECT booked_price FROM bookings WHERE id = ?", (a["replaces_booking_id"],)) if a.get("replaces_booking_id") else None
+    a["original_price_cents"] = round(orig["booked_price"] * 100) if orig else None
+    a["incremental_cost_cents"] = (a["approved_price_cents"] - a["original_price_cents"]) if orig and a.get("approved_price_cents") is not None else None
+    mail = fetch_one(conn, "SELECT subject, body, created_at FROM outbox WHERE approval_id = ? ORDER BY id DESC LIMIT 1", (a["id"],))
+    a["manager_email"] = mail
+    return a
 
 
 def get_thread(conn, thread_id: int) -> dict | None:

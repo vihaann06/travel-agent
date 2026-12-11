@@ -69,27 +69,42 @@ CREATE TABLE IF NOT EXISTS flights (
 );
 CREATE INDEX IF NOT EXISTS idx_flights_route ON flights(origin, destination, departure_time);
 
+-- status: confirmed = active reservation; replaced/cancelled = preserved history. One confirmed booking per trip (see POST_SCHEMA).
 CREATE TABLE IF NOT EXISTS bookings (
     id INTEGER PRIMARY KEY,
     trip_id INTEGER NOT NULL REFERENCES trips(id),
     flight_id INTEGER NOT NULL REFERENCES flights(id),
     booked_price REAL NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('confirmed','cancelled')),
-    created_at TEXT NOT NULL
+    status TEXT NOT NULL CHECK (status IN ('confirmed','replaced','cancelled')),
+    created_at TEXT NOT NULL,
+    replaces_booking_id INTEGER REFERENCES bookings(id),
+    replaced_by_booking_id INTEGER REFERENCES bookings(id),
+    closed_at TEXT,
+    change_json TEXT   -- replacement audit: original/new flight and fare, incremental cost
 );
--- At most one active booking per trip; cancelled history is unrestricted.
-CREATE UNIQUE INDEX IF NOT EXISTS uq_bookings_active_trip ON bookings(trip_id) WHERE status = 'confirmed';
 
+-- A manager approval request. authorization_json records that (and how) the employee authorized the booking/replacement;
+-- rows without it (created before Sprint 4) can never be executed. approved_price_cents/exceptions_json snapshot the terms
+-- the manager is asked to approve. Statuses: pending -> approved | rejected | invalidated.
 CREATE TABLE IF NOT EXISTS approvals (
     id INTEGER PRIMARY KEY,
     trip_id INTEGER NOT NULL REFERENCES trips(id),
     trip_revision INTEGER NOT NULL,
     flight_id INTEGER NOT NULL REFERENCES flights(id),
     approver_id INTEGER NOT NULL REFERENCES employees(id),
-    status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected')),
+    status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected','invalidated')),
     reason TEXT,
     created_at TEXT NOT NULL,
-    UNIQUE (trip_id, trip_revision, flight_id, approver_id)
+    kind TEXT NOT NULL DEFAULT 'new_booking' CHECK (kind IN ('new_booking','replacement')),
+    replaces_booking_id INTEGER REFERENCES bookings(id),
+    approved_price_cents INTEGER,
+    exceptions_json TEXT,
+    authorization_json TEXT,
+    manager_email_status TEXT NOT NULL DEFAULT 'queued' CHECK (manager_email_status IN ('pending','queued','failed')),
+    decided_at TEXT,
+    decided_by TEXT,
+    invalidated_reason TEXT,
+    executed_booking_id INTEGER REFERENCES bookings(id)
 );
 
 -- Ordered flight options shown to the employee for a given trip revision (so "Option 2" resolves correctly).
@@ -114,6 +129,24 @@ CREATE TABLE IF NOT EXISTS outbox (
     created_at TEXT NOT NULL
 );
 
+-- Every outgoing email is queued here with the verified context it will be composed from, then composed by the LLM and
+-- delivered (employee thread message or simulated outbox). A failed composition can be retried without redoing any action.
+CREATE TABLE IF NOT EXISTS communications (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('employee_reply','manager_approval_request')),
+    trip_id INTEGER NOT NULL REFERENCES trips(id),
+    thread_id INTEGER REFERENCES threads(id),
+    approval_id INTEGER REFERENCES approvals(id),
+    recipient TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending','sent','failed')),
+    error TEXT,
+    context_json TEXT NOT NULL,
+    message_id INTEGER REFERENCES messages(id),
+    outbox_id INTEGER REFERENCES outbox(id),
+    created_at TEXT NOT NULL,
+    sent_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY,
     event_type TEXT NOT NULL,
@@ -121,6 +154,56 @@ CREATE TABLE IF NOT EXISTS events (
     created_at TEXT NOT NULL
 );
 """
+
+
+POST_SCHEMA = """
+CREATE UNIQUE INDEX IF NOT EXISTS uq_bookings_active_trip ON bookings(trip_id) WHERE status = 'confirmed';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_approvals_pending ON approvals(trip_id, trip_revision, flight_id, approver_id) WHERE status = 'pending';
+"""
+
+_REBUILD = {
+    # table -> (marker column that only exists in the new layout, columns carried over from the old layout)
+    "bookings": ("replaces_booking_id", "id, trip_id, flight_id, booked_price, status, created_at"),
+    "approvals": ("authorization_json", "id, trip_id, trip_revision, flight_id, approver_id, status, reason, created_at"),
+}
+
+
+def _migrate_to_sprint4(path: Path) -> None:
+    """Rebuild bookings/approvals (SQLite cannot alter CHECK constraints) preserving every row. Backs up the DB first."""
+    import re
+    import shutil
+    probe = sqlite3.connect(path)
+    try:
+        old = [t for t, (marker, _) in _REBUILD.items()
+               if {r[1] for r in probe.execute(f"PRAGMA table_info({t})")} and marker not in {r[1] for r in probe.execute(f"PRAGMA table_info({t})")}]
+    finally:
+        probe.close()
+    if not old:
+        return
+    backup = path.with_name(path.stem + ".pre-sprint4.db")
+    if not backup.exists():
+        shutil.copy2(path, backup)
+    conn = sqlite3.connect(path, isolation_level=None)
+    try:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute("BEGIN")
+        for table in ("bookings", "approvals"):
+            if table not in old:
+                continue
+            ddl = re.search(rf"CREATE TABLE IF NOT EXISTS {table} \(.*?\n\);", SCHEMA, re.S).group(0)
+            conn.execute(ddl.replace(f"IF NOT EXISTS {table}", f"{table}_new"))
+            conn.execute(f"INSERT INTO {table}_new ({_REBUILD[table][1]}) SELECT {_REBUILD[table][1]} FROM {table}")
+            conn.execute(f"DROP TABLE {table}")
+            conn.execute(f"ALTER TABLE {table}_new RENAME TO {table}")
+        bad = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if bad:
+            raise RuntimeError(f"foreign key check failed after migration: {bad}")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
 
 
 def db_path() -> Path:
@@ -157,8 +240,12 @@ def get_db(immediate: bool = False) -> Iterator[sqlite3.Connection]:
 
 
 def init_db() -> None:
+    path = db_path()
+    if path.exists() and path.stat().st_size > 0:
+        _migrate_to_sprint4(path)
     with get_db() as conn:
         conn.executescript(SCHEMA)
+        conn.executescript(POST_SCHEMA)
         # Additive migrations for databases created by earlier sprints.
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(messages)")}
         for col in ("external_id", "subject"):

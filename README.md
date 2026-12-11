@@ -4,6 +4,26 @@ Email-based corporate travel agent. The LLM (OpenAI, structured outputs) only in
 search, policy, ranking, authorization and booking are deterministic code. Email and flights are **simulated**.
 Stack: FastAPI/Pydantic, React/Vite/TypeScript, SQLite (plain parameterized SQL, no ORM), OpenAI Python SDK.
 
+## Approvals, changes and cancellation (Sprint 4)
+
+- **Manager approval:** when an employee authorizes a flight that needs approval, a pending approval (with the exact fare, policy
+  exceptions and the employee's authorization) is created and an LLM-composed email is queued to the manager's simulated outbox.
+  The manager replies `APPROVE <id>` or `REJECT <id>` (own line; quoted text ignored). In the UI use the buttons under
+  **Pending approvals**, or `POST /api/manager-emails {sender, body, trip_id}`. Processing is deterministic: sender must be the assigned
+  manager, the approval must be pending, belong to the trip and revision, and fare / policy exceptions / availability are revalidated
+  before booking. Changed terms invalidate the approval and the employee is told. Approvals created before Sprint 4 have no recorded
+  employee authorization and can never be executed (the manager's APPROVE invalidates them and the employee is asked to reconfirm).
+- **Booking authorization:** only explicit instructions ("please book option 2") book or change a reservation. Asking about an option does not.
+- **Changes:** emails on a booked trip search for alternatives (with original fare and incremental cost); an explicit instruction swaps the
+  reservation atomically (`booking.replace_booking`), and the original stays confirmed until the swap succeeds. Soft-preference changes do
+  not start a new trip revision; hard-constraint changes do (stale proposals and pending approvals are voided).
+- **Cancellation:** explicit requests cancel the booking, restore the seat, and void pending approvals. Idempotent.
+  *Simulated provider assumption: full refund, no cancellation or exchange fees.*
+- **Email delivery:** every outgoing email is queued with its verified facts and then composed by the LLM. If composition fails (e.g. the
+  manager email), the action stands, the failure is shown in the UI, and **Retry** re-composes without repeating any booking or approval.
+- **Database upgrade:** on first start the `bookings`/`approvals` tables are rebuilt in place (rows preserved) and a backup
+  `travel_agent.pre-sprint4.db` is written next to the database.
+
 ## Configure the LLM
 
 Put your key in `.env` at the repo root (already created, gitignored; see `.env.example`):
@@ -58,6 +78,7 @@ flight times and `arrival_before` keep the airport-local UTC offset.
 ```bash
 .venv/bin/python -m pytest                 # mocked LLM, no key needed
 .venv/bin/python scripts/live_check.py     # optional: real LLM, 3-step conversation on a throwaway DB (needs OPENAI_API_KEY)
+.venv/bin/python scripts/live_check_sprint4.py   # optional: real LLM, vague dates / option questions / approval / cancellation
 ```
 
 ## Try it in the UI
@@ -74,10 +95,30 @@ the manager email appears under Decision history.
 `/api/employees`, `/api/flights?origin=&destination=&date=YYYY-MM-DD&cabin=`, `/api/policy`.
 Workflow: `POST /api/threads/{id}/emails {body}` and `POST /api/threads {employee_id, subject, body}`. OpenAPI docs at `/docs`.
 
+## Approvals, changes and cancellation (Sprint 4)
+
+- **Manager approval:** when an employee authorizes a flight that needs approval, a pending approval (with the exact fare, policy
+  exceptions and the employee's authorization) is created and an LLM-composed email is queued to the manager's simulated outbox.
+  The manager replies `APPROVE <id>` or `REJECT <id>` (own line; quoted text ignored). In the UI use the buttons under
+  **Pending approvals**, or `POST /api/manager-emails {sender, body, trip_id}`. Processing is deterministic: sender must be the assigned
+  manager, the approval must be pending, belong to the trip and revision, and fare / policy exceptions / availability are revalidated
+  before booking. Changed terms invalidate the approval and the employee is told. Approvals created before Sprint 4 have no recorded
+  employee authorization and can never be executed (the manager's APPROVE invalidates them and the employee is asked to reconfirm).
+- **Booking authorization:** only explicit instructions ("please book option 2") book or change a reservation. Asking about an option does not.
+- **Changes:** emails on a booked trip search for alternatives (with original fare and incremental cost); an explicit instruction swaps the
+  reservation atomically (`booking.replace_booking`), and the original stays confirmed until the swap succeeds. Soft-preference changes do
+  not start a new trip revision; hard-constraint changes do (stale proposals and pending approvals are voided).
+- **Cancellation:** explicit requests cancel the booking, restore the seat, and void pending approvals. Idempotent.
+  *Simulated provider assumption: full refund, no cancellation or exchange fees.*
+- **Email delivery:** every outgoing email is queued with its verified facts and then composed by the LLM. If composition fails (e.g. the
+  manager email), the action stands, the failure is shown in the UI, and **Retry** re-composes without repeating any booking or approval.
+- **Database upgrade:** on first start the `bookings`/`approvals` tables are rebuilt in place (rows preserved) and a backup
+  `travel_agent.pre-sprint4.db` is written next to the database.
+
 ## Config
 
 See `.env.example`. Real shell environment variables override `.env`.
 
 ## Not yet implemented
 
-Manager approval *responses*, replacement/cancellation booking, disruptions, Gmail adapter, auth.
+Flight disruption processing, Gmail adapter, auth.
