@@ -1,15 +1,14 @@
 """FastAPI app: read-only endpoints for Sprint 1.  Run from repo root: uvicorn backend.main:app --reload"""
-import json
-import os
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
 
 from . import models
-from .database import ROOT, get_db
+from .database import get_db
 from .seed import seed_if_empty
 from .services import queries
+from .services.options import evaluate_trip_options
+from .services.policy import load_policy
 
 
 @asynccontextmanager
@@ -50,6 +49,16 @@ def trip(trip_id: int):
     return result
 
 
+@app.get("/api/trips/{trip_id}/options", response_model=models.OptionsResult)
+def trip_options(trip_id: int, mode: models.BookingMode = "new_booking"):
+    """Read-only: search, policy evaluation and ranking for the trip's current constraints."""
+    with get_db() as conn:
+        result = evaluate_trip_options(conn, trip_id, mode=mode)
+    if not result:
+        raise HTTPException(404, f"Trip {trip_id} not found")
+    return result
+
+
 @app.get("/api/flights", response_model=list[models.Flight])
 def flights(
     origin: str | None = None,
@@ -63,5 +72,4 @@ def flights(
 
 @app.get("/api/policy", response_model=models.Policy)
 def policy():
-    path = Path(os.environ.get("POLICY_PATH", ROOT / "data" / "seed" / "policy.json"))
-    return json.loads(path.read_text())
+    return load_policy()

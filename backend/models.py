@@ -110,6 +110,7 @@ class ThreadDetail(BaseModel):
 class PolicyRule(BaseModel):
     id: str
     description: str
+    enforcement: Literal["approval", "non_overridable"] = "approval"
     params: dict[str, Any]
 
 
@@ -118,3 +119,108 @@ class Policy(BaseModel):
     currency: str
     enforced: bool
     rules: list[PolicyRule]
+
+
+# ---------------------------------------------------------------- Sprint 2: search / policy / ranking
+
+SearchOutcome = Literal["compliant_options_available", "policy_exception_required", "no_viable_flights", "missing_information"]
+BookingMode = Literal["new_booking", "disruption_replacement"]
+Classification = Literal["compliant", "requires_approval", "ineligible"]
+
+
+class TripConstraints(BaseModel):
+    """Structured constraints the search runs on. `hard` = traveler-mandatory, `soft` = ranking-only preferences.
+
+    hard keys: earliest_departure/latest_departure ("HH:MM" origin-local), airlines_allowed, airlines_excluded, required_cabin
+    soft keys: preferred_airlines, preferred_departure_window ["HH:MM","HH:MM"], preferred_cabin
+    """
+    origin: str | None = None
+    destination: str | None = None
+    departure_date: str | None = None   # origin-local YYYY-MM-DD
+    arrival_before: str | None = None   # ISO-8601; offset-less values are read in the destination's timezone
+    cabin_preference: Cabin | None = None  # soft
+    hard: dict[str, Any] = {}
+    soft: dict[str, Any] = {}
+
+
+class ConstraintCheck(BaseModel):
+    """A failed hard constraint (the flight cannot be booked, even with manager approval)."""
+    code: str
+    explanation: str
+    threshold: Any = None
+    actual: Any = None
+
+
+class PolicyResult(BaseModel):
+    rule_id: str
+    result: Literal["passed", "failed", "not_applicable"]
+    explanation: str
+    threshold: Any = None
+    actual: Any = None
+    unit: str | None = None  # cents | minutes | days | cabin
+    requires_manager_approval: bool
+    non_overridable: bool
+    exception_amount_cents: int = 0  # financial size of the violation (0 if non-financial)
+
+
+class FlightEvaluation(BaseModel):
+    flight: Flight
+    classification: Classification
+    price_cents: int
+    rebooking_increase_cents: int | None = None
+    hard_constraint_failures: list[ConstraintCheck]
+    policy_results: list[PolicyResult]
+    violated_rule_ids: list[str]
+    requires_manager_approval: bool
+    exception_total_cents: int = 0
+    preferences_matched: list[str] = []
+    preferences_missed: list[str] = []
+    rank: int | None = None  # 1-based within its group
+
+
+class ReferenceFare(BaseModel):
+    price_cents: int
+    flight_id: int
+    basis: Literal["cheapest_cabin_compliant", "cheapest_viable_fallback"]
+    explanation: str
+
+
+class Reason(BaseModel):
+    code: str
+    message: str
+    flight_ids: list[int] = []
+
+
+class OptionCounts(BaseModel):
+    candidates: int            # flights on the route and local departure date
+    physically_viable: int     # pass every hard constraint
+    compliant: int
+    requires_approval: int
+    ineligible: int            # failed a hard constraint or a non-overridable policy
+
+
+class ExistingBooking(BaseModel):
+    booking_id: int
+    flight_id: int
+    booked_price_cents: int
+
+
+class OptionsResult(BaseModel):
+    trip_id: int | None = None
+    trip_revision: int | None = None
+    mode: BookingMode
+    evaluated_at: str  # demo clock, UTC
+    constraints: TripConstraints
+    existing_booking: ExistingBooking | None = None
+    outcome: SearchOutcome
+    missing_fields: list[str]
+    counts: OptionCounts
+    reference_fare: ReferenceFare | None
+    compliant_options: list[FlightEvaluation]
+    approval_options: list[FlightEvaluation]
+    ineligible_options: list[FlightEvaluation]
+    recommended_flight_ids: list[int]          # up to 3: best compliant, else best approval-required
+    best_recommended_flight_id: int | None     # best compliant flight
+    best_exception_candidate_id: int | None    # best approval-required flight, when any exist
+    reasons: list[Reason]                      # why this outcome
+    filtering_reasons: list[Reason]            # why flights on the route/date were excluded

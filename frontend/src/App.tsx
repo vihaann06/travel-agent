@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchThread, fetchThreads } from "./api";
 import { label, localTime, money, utcStamp } from "./format";
+import PolicyEvaluations from "./PolicyEvaluations";
 import type { ThreadDetail, ThreadSummary, TripDetail } from "./types";
 
 function StatusBadge({ status }: { status: string | null }) {
@@ -84,7 +85,7 @@ function TripPanel({ trip }: { trip: TripDetail | null }) {
           </dl>
         ) : <p className="muted">No booking yet.</p>}
       </section>
-      <section><h3>Policy evaluations</h3><p className="placeholder">Coming in a later sprint.</p></section>
+      <section><h3>Policy evaluations</h3><PolicyEvaluations tripId={trip.id} /></section>
       <section><h3>Decision history</h3><p className="placeholder">Coming in a later sprint.</p></section>
     </aside>
   );

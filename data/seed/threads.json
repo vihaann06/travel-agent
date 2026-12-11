@@ -1,37 +1,251 @@
 {
   "agent_email": "travel@acme-corp.example",
   "trips": [
-    {"id": 1, "employee_id": 3, "origin": null, "destination": null, "departure_date": null, "arrival_before": null,
-     "cabin_preference": null, "preferences": {}, "status": "draft", "revision": 1, "created": "D+0 13:41", "updated": "D+0 13:41"},
-    {"id": 2, "employee_id": 4, "origin": "BOS", "destination": "SFO", "departure_date": "D+10", "arrival_before": "D+10 18:00-08:00",
-     "cabin_preference": "economy", "preferences": {"notes": "Customer onsite in San Francisco"}, "status": "options_proposed", "revision": 1,
-     "created": "D-3 14:05", "updated": "D-3 14:07"},
-    {"id": 3, "employee_id": 5, "origin": "JFK", "destination": "LHR", "departure_date": "D+15", "arrival_before": "D+16 12:00+00:00",
-     "cabin_preference": "economy", "preferences": {"notes": "Conference in London"}, "status": "booked", "revision": 2,
-     "created": "D-8 10:12", "updated": "D-7 09:31"}
+    {
+      "id": 1,
+      "employee_id": 3,
+      "origin": null,
+      "destination": null,
+      "departure_date": null,
+      "arrival_before": null,
+      "cabin_preference": null,
+      "preferences": {},
+      "status": "draft",
+      "revision": 1,
+      "created": "D+0 13:41",
+      "updated": "D+0 13:41"
+    },
+    {
+      "id": 2,
+      "employee_id": 4,
+      "origin": "BOS",
+      "destination": "SFO",
+      "departure_date": "D+10",
+      "arrival_before": "D+10 18:00-08:00",
+      "cabin_preference": "economy",
+      "preferences": {
+        "notes": "Customer onsite in San Francisco"
+      },
+      "status": "options_proposed",
+      "revision": 1,
+      "created": "D-3 14:05",
+      "updated": "D-3 14:07"
+    },
+    {
+      "id": 3,
+      "employee_id": 5,
+      "origin": "JFK",
+      "destination": "LHR",
+      "departure_date": "D+15",
+      "arrival_before": "D+16 12:00+00:00",
+      "cabin_preference": "economy",
+      "preferences": {
+        "notes": "Conference in London"
+      },
+      "status": "booked",
+      "revision": 2,
+      "created": "D-8 10:12",
+      "updated": "D-7 09:31"
+    },
+    {
+      "id": 4,
+      "employee_id": 4,
+      "origin": "BOS",
+      "destination": "ORD",
+      "departure_date": "D+3",
+      "arrival_before": "D+3 20:00-06:00",
+      "cabin_preference": "economy",
+      "preferences": {
+        "notes": "Urgent client meeting"
+      },
+      "status": "draft",
+      "revision": 1,
+      "created": "D+0 14:20",
+      "updated": "D+0 14:20"
+    },
+    {
+      "id": 5,
+      "employee_id": 3,
+      "origin": "BOS",
+      "destination": "ORD",
+      "departure_date": "D+8",
+      "arrival_before": "D+8 18:00-06:00",
+      "cabin_preference": "economy",
+      "preferences": {
+        "soft": {
+          "preferred_departure_window": [
+            "07:00",
+            "10:00"
+          ]
+        },
+        "notes": "Prefers a morning departure"
+      },
+      "status": "draft",
+      "revision": 1,
+      "created": "D+0 14:30",
+      "updated": "D+0 14:30"
+    },
+    {
+      "id": 6,
+      "employee_id": 6,
+      "origin": "BOS",
+      "destination": "SFO",
+      "departure_date": "D+10",
+      "arrival_before": "D+10 08:00-08:00",
+      "cabin_preference": null,
+      "preferences": {
+        "notes": "Must land before an early breakfast meeting"
+      },
+      "status": "draft",
+      "revision": 1,
+      "created": "D+0 14:40",
+      "updated": "D+0 14:40"
+    }
   ],
   "threads": [
-    {"id": 1, "employee_id": 3, "trip_id": 1, "subject": "Trip to Chicago next week", "created": "D+0 13:41"},
-    {"id": 2, "employee_id": 4, "trip_id": 2, "subject": "Boston to SF on the 17th", "created": "D-3 14:05"},
-    {"id": 3, "employee_id": 5, "trip_id": 3, "subject": "London conference travel", "created": "D-8 10:12"}
+    {
+      "id": 1,
+      "employee_id": 3,
+      "trip_id": 1,
+      "subject": "Trip to Chicago next week",
+      "created": "D+0 13:41"
+    },
+    {
+      "id": 2,
+      "employee_id": 4,
+      "trip_id": 2,
+      "subject": "Boston to SF on the 17th",
+      "created": "D-3 14:05"
+    },
+    {
+      "id": 3,
+      "employee_id": 5,
+      "trip_id": 3,
+      "subject": "London conference travel",
+      "created": "D-8 10:12"
+    },
+    {
+      "id": 4,
+      "employee_id": 4,
+      "trip_id": 4,
+      "subject": "Urgent: Chicago on Thursday",
+      "created": "D+0 14:20"
+    },
+    {
+      "id": 5,
+      "employee_id": 3,
+      "trip_id": 5,
+      "subject": "Chicago workshop, Tuesday morning",
+      "created": "D+0 14:30"
+    },
+    {
+      "id": 6,
+      "employee_id": 6,
+      "trip_id": 6,
+      "subject": "SF breakfast meeting on the 17th",
+      "created": "D+0 14:40"
+    }
   ],
   "messages": [
-    {"id": 1, "thread_id": 1, "direction": "inbound", "sender": "priya.nair@acme-corp.example", "recipient": "travel@acme-corp.example", "at": "D+0 13:41",
-     "body": "Hi,\n\nI need to be in Chicago sometime next week for a client workshop. Wednesday would be ideal. Cheapest is fine, but I'd rather not leave super late in the day, so a morning flight would be great.\n\nThanks,\nPriya"},
-    {"id": 2, "thread_id": 2, "direction": "inbound", "sender": "marcus.reyes@acme-corp.example", "recipient": "travel@acme-corp.example", "at": "D-3 14:05",
-     "body": "Hello,\n\nI need to get from Boston to San Francisco on Thursday the 17th for a customer onsite. I have to land by 6pm Pacific at the latest. Economy is fine.\n\nMarcus"},
-    {"id": 3, "thread_id": 2, "direction": "outbound", "sender": "travel@acme-corp.example", "recipient": "marcus.reyes@acme-corp.example", "at": "D-3 14:07",
-     "body": "Hi Marcus,\n\nHere are options for BOS → SFO on Thu Dec 17, arriving before 6:00 PM PT:\n\n1. American AA 177 — dep 2:00 PM, arr 5:15 PM — $298 (2 seats left, tight arrival)\n2. JetBlue B6 915 — dep 8:30 AM, arr 11:50 AM — $342\n3. Delta DL 2417 — dep 6:00 AM, arr 9:25 AM — $389\n\nReply with the option you'd like and I'll book it."},
-    {"id": 4, "thread_id": 3, "direction": "inbound", "sender": "elena.petrova@acme-corp.example", "recipient": "travel@acme-corp.example", "at": "D-8 10:12",
-     "body": "Hi,\n\nI'm presenting at a conference in London. Please book me JFK to LHR on Tuesday Dec 22, arriving the next morning. Economy.\n\nElena"},
-    {"id": 5, "thread_id": 3, "direction": "outbound", "sender": "travel@acme-corp.example", "recipient": "elena.petrova@acme-corp.example", "at": "D-8 10:14",
-     "body": "Hi Elena,\n\nOptions for JFK → LHR on Tue Dec 22 (all arrive Dec 23):\n\n1. Virgin Atlantic VS 4 — dep 9:30 PM, arr 9:25 AM — $548\n2. Delta DL 1 — dep 10:10 PM, arr 10:00 AM — $584\n3. British Airways BA 112 — dep 7:00 PM, arr 7:00 AM — $612\n\nWhich would you like?"},
-    {"id": 6, "thread_id": 3, "direction": "inbound", "sender": "elena.petrova@acme-corp.example", "recipient": "travel@acme-corp.example", "at": "D-7 09:30",
-     "body": "Option 1 please, the Virgin flight."},
-    {"id": 7, "thread_id": 3, "direction": "outbound", "sender": "travel@acme-corp.example", "recipient": "elena.petrova@acme-corp.example", "at": "D-7 09:31",
-     "body": "You're booked on Virgin Atlantic VS 4, JFK → LHR, Tue Dec 22, departing 9:30 PM and arriving Wed Dec 23 at 9:25 AM. Fare: $548. Have a great conference!"}
+    {
+      "id": 1,
+      "thread_id": 1,
+      "direction": "inbound",
+      "sender": "priya.nair@acme-corp.example",
+      "recipient": "travel@acme-corp.example",
+      "at": "D+0 13:41",
+      "body": "Hi,\n\nI need to be in Chicago sometime next week for a client workshop. Wednesday would be ideal. Cheapest is fine, but I'd rather not leave super late in the day, so a morning flight would be great.\n\nThanks,\nPriya"
+    },
+    {
+      "id": 2,
+      "thread_id": 2,
+      "direction": "inbound",
+      "sender": "marcus.reyes@acme-corp.example",
+      "recipient": "travel@acme-corp.example",
+      "at": "D-3 14:05",
+      "body": "Hello,\n\nI need to get from Boston to San Francisco on Thursday the 17th for a customer onsite. I have to land by 6pm Pacific at the latest. Economy is fine.\n\nMarcus"
+    },
+    {
+      "id": 3,
+      "thread_id": 2,
+      "direction": "outbound",
+      "sender": "travel@acme-corp.example",
+      "recipient": "marcus.reyes@acme-corp.example",
+      "at": "D-3 14:07",
+      "body": "Hi Marcus,\n\nHere are options for BOS → SFO on Thu Dec 17, arriving before 6:00 PM PT:\n\n1. American AA 177 — dep 2:00 PM, arr 5:15 PM — $298 (2 seats left, tight arrival)\n2. JetBlue B6 915 — dep 8:30 AM, arr 11:50 AM — $342\n3. Delta DL 2417 — dep 6:00 AM, arr 9:25 AM — $389\n\nReply with the option you'd like and I'll book it."
+    },
+    {
+      "id": 4,
+      "thread_id": 3,
+      "direction": "inbound",
+      "sender": "elena.petrova@acme-corp.example",
+      "recipient": "travel@acme-corp.example",
+      "at": "D-8 10:12",
+      "body": "Hi,\n\nI'm presenting at a conference in London. Please book me JFK to LHR on Tuesday Dec 22, arriving the next morning. Economy.\n\nElena"
+    },
+    {
+      "id": 5,
+      "thread_id": 3,
+      "direction": "outbound",
+      "sender": "travel@acme-corp.example",
+      "recipient": "elena.petrova@acme-corp.example",
+      "at": "D-8 10:14",
+      "body": "Hi Elena,\n\nOptions for JFK → LHR on Tue Dec 22 (all arrive Dec 23):\n\n1. Virgin Atlantic VS 4 — dep 9:30 PM, arr 9:25 AM — $548\n2. Delta DL 1 — dep 10:10 PM, arr 10:00 AM — $584\n3. British Airways BA 112 — dep 7:00 PM, arr 7:00 AM — $612\n\nWhich would you like?"
+    },
+    {
+      "id": 6,
+      "thread_id": 3,
+      "direction": "inbound",
+      "sender": "elena.petrova@acme-corp.example",
+      "recipient": "travel@acme-corp.example",
+      "at": "D-7 09:30",
+      "body": "Option 1 please, the Virgin flight."
+    },
+    {
+      "id": 7,
+      "thread_id": 3,
+      "direction": "outbound",
+      "sender": "travel@acme-corp.example",
+      "recipient": "elena.petrova@acme-corp.example",
+      "at": "D-7 09:31",
+      "body": "You're booked on Virgin Atlantic VS 4, JFK → LHR, Tue Dec 22, departing 9:30 PM and arriving Wed Dec 23 at 9:25 AM. Fare: $548. Have a great conference!"
+    },
+    {
+      "id": 8,
+      "thread_id": 4,
+      "direction": "inbound",
+      "sender": "marcus.reyes@acme-corp.example",
+      "recipient": "travel@acme-corp.example",
+      "at": "D+0 14:20",
+      "body": "A client meeting in Chicago came up. I need to fly Boston to Chicago this Thursday and be there by 8pm Central. Economy is fine.\n\nMarcus"
+    },
+    {
+      "id": 9,
+      "thread_id": 5,
+      "direction": "inbound",
+      "sender": "priya.nair@acme-corp.example",
+      "recipient": "travel@acme-corp.example",
+      "at": "D+0 14:30",
+      "body": "Hi, can you find me a Boston to Chicago flight next Tuesday? Morning departure (7-10am) if possible, and I need to arrive by 6pm Central.\n\nPriya"
+    },
+    {
+      "id": 10,
+      "thread_id": 6,
+      "direction": "inbound",
+      "sender": "tom.whitfield@acme-corp.example",
+      "recipient": "travel@acme-corp.example",
+      "at": "D+0 14:40",
+      "body": "I need to be in San Francisco on the 17th for an 8am Pacific breakfast meeting, so I have to land before 8am PT that morning. Flying from Boston.\n\nTom"
+    }
   ],
   "bookings": [
-    {"id": 1, "trip_id": 3, "flight_id": 20, "booked_price": 548, "status": "confirmed", "created": "D-7 09:31"}
+    {
+      "id": 1,
+      "trip_id": 3,
+      "flight_id": 20,
+      "booked_price": 548,
+      "status": "confirmed",
+      "created": "D-7 09:31"
+    }
   ]
 }

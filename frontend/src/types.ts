@@ -30,3 +30,26 @@ export interface ThreadDetail {
   id: number; subject: string; created_at: string; employee: Employee;
   messages: Message[]; trip: TripDetail | null;
 }
+
+// ---- Sprint 2: /api/trips/{id}/options
+export interface PolicyResult {
+  rule_id: string; result: "passed" | "failed" | "not_applicable"; explanation: string;
+  requires_manager_approval: boolean; non_overridable: boolean; exception_amount_cents: number;
+}
+export interface FlightEvaluation {
+  flight: Flight; classification: "compliant" | "requires_approval" | "ineligible"; price_cents: number;
+  policy_results: PolicyResult[]; violated_rule_ids: string[]; rank: number | null;
+  hard_constraint_failures: { code: string; explanation: string }[];
+}
+export interface Reason { code: string; message: string; flight_ids: number[] }
+export interface OptionsResult {
+  trip_id: number | null; mode: string;
+  outcome: "compliant_options_available" | "policy_exception_required" | "no_viable_flights" | "missing_information";
+  missing_fields: string[];
+  counts: { candidates: number; physically_viable: number; compliant: number; requires_approval: number; ineligible: number };
+  reference_fare: { price_cents: number; flight_id: number; basis: string; explanation: string } | null;
+  existing_booking: { booked_price_cents: number } | null;
+  compliant_options: FlightEvaluation[]; approval_options: FlightEvaluation[];
+  recommended_flight_ids: number[]; best_recommended_flight_id: number | null;
+  best_exception_candidate_id: number | null; reasons: Reason[]; filtering_reasons: Reason[];
+}

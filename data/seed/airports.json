@@ -1,7 +1,32 @@
 {
-  "BOS": {"city": "Boston",        "tz": "America/New_York",    "utc_offset": "-05:00"},
-  "JFK": {"city": "New York",      "tz": "America/New_York",    "utc_offset": "-05:00"},
-  "ORD": {"city": "Chicago",       "tz": "America/Chicago",     "utc_offset": "-06:00"},
-  "SFO": {"city": "San Francisco", "tz": "America/Los_Angeles", "utc_offset": "-08:00"},
-  "LHR": {"city": "London",        "tz": "Europe/London",       "utc_offset": "+00:00"}
+  "BOS": {
+    "city": "Boston",
+    "tz": "America/New_York",
+    "utc_offset": "-05:00",
+    "country": "US"
+  },
+  "JFK": {
+    "city": "New York",
+    "tz": "America/New_York",
+    "utc_offset": "-05:00",
+    "country": "US"
+  },
+  "ORD": {
+    "city": "Chicago",
+    "tz": "America/Chicago",
+    "utc_offset": "-06:00",
+    "country": "US"
+  },
+  "SFO": {
+    "city": "San Francisco",
+    "tz": "America/Los_Angeles",
+    "utc_offset": "-08:00",
+    "country": "US"
+  },
+  "LHR": {
+    "city": "London",
+    "tz": "Europe/London",
+    "utc_offset": "+00:00",
+    "country": "GB"
+  }
 }

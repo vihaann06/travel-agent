@@ -1,27 +1,49 @@
 {
-  "version": 1,
+  "version": 2,
   "currency": "USD",
-  "enforced": false,
+  "enforced": true,
   "rules": [
     {
-      "id": "short_haul_economy",
-      "description": "Flights under six hours must be booked in economy class.",
-      "params": {"max_duration_minutes": 360, "required_cabin": "economy"}
+      "id": "absolute_fare_cap",
+      "enforcement": "approval",
+      "description": "Fares above the cap (domestic $500, international $1,200) require manager approval.",
+      "params": {
+        "domestic_cap_cents": 50000,
+        "international_cap_cents": 120000
+      }
     },
     {
       "id": "price_premium_approval",
-      "description": "Flights costing more than 120% of the cheapest viable cabin-compliant alternative require manager approval.",
-      "params": {"max_ratio_to_cheapest": 1.2}
+      "enforcement": "approval",
+      "description": "A fare above 120% of the cheapest viable cabin-compliant alternative requires manager approval.",
+      "params": {
+        "max_percent_of_cheapest": 120
+      }
+    },
+    {
+      "id": "short_haul_economy",
+      "enforcement": "approval",
+      "description": "Flights under six hours require economy class; other cabins require manager approval.",
+      "params": {
+        "max_duration_minutes_exclusive": 360,
+        "required_cabin": "economy"
+      }
     },
     {
       "id": "advance_booking_approval",
-      "description": "Bookings made fewer than seven days before departure require manager approval.",
-      "params": {"min_days_before_departure": 7}
+      "enforcement": "approval",
+      "description": "New bookings made fewer than seven days before departure require manager approval.",
+      "params": {
+        "min_days_before_departure": 7
+      }
     },
     {
       "id": "rebooking_cost_approval",
-      "description": "Rebooking costs exceeding $200 above the original fare require manager approval.",
-      "params": {"max_increase_usd": 200}
+      "enforcement": "approval",
+      "description": "A replacement fare more than $200 above the original booked fare requires manager approval.",
+      "params": {
+        "max_increase_cents": 20000
+      }
     }
   ]
 }

@@ -19,7 +19,7 @@ def test_health(client):
 
 def test_threads_list(client):
     threads = client.get("/api/threads").json()
-    assert len(threads) == 3
+    assert len(threads) == 6
     assert {t["trip_status"] for t in threads} == {"draft", "options_proposed", "booked"}
     assert all(t["latest_message_preview"] and t["employee_name"] for t in threads)
 
@@ -50,7 +50,8 @@ def test_flights_and_filters(client):
 def test_policy(client):
     p = client.get("/api/policy").json()
     assert [r["id"] for r in p["rules"]] == [
-        "short_haul_economy", "price_premium_approval", "advance_booking_approval", "rebooking_cost_approval",
+        "absolute_fare_cap", "price_premium_approval", "short_haul_economy", "advance_booking_approval",
+        "rebooking_cost_approval",
     ]
 
 
