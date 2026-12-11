@@ -45,6 +45,13 @@ export interface TripDetail {
 export interface ThreadSummary {
   id: number; subject: string; employee_id: number; employee_name: string; trip_id: number | null;
   trip_status: string | null; latest_message_preview: string | null; latest_message_at: string | null; disrupted: boolean;
+  source: "gmail" | "simulated";
+}
+export interface GmailStatus {
+  enabled: boolean; state: "disabled" | "misconfigured" | "not_authenticated" | "connecting" | "connected" | "error";
+  agent_email: string; employees: string[]; manager_email: string | null; poll_interval_seconds: number;
+  last_poll_at: string | null; last_error: string | null; problems: string[]; linked_threads: number;
+  inbound_failed: number; deliveries_failed: number; deliveries_sent: number;
 }
 export interface ThreadDetail {
   id: number; subject: string; created_at: string; employee: Employee;

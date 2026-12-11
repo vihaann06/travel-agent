@@ -1,14 +1,24 @@
-import { useEffect, useState } from "react";
-import { fetchEmployees, fetchEvents, fetchHealth, fetchThread, fetchThreads, sendNewEmail, sendReply } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { fetchEmployees, fetchEvents, fetchGmailStatus, fetchHealth, fetchThread, fetchThreads, sendNewEmail, sendReply } from "./api";
 import { label, localTime, money, utcStamp } from "./format";
 import Approvals from "./Approvals";
 import FlightOperations from "./FlightOperations";
 import PolicyEvaluations from "./PolicyEvaluations";
-import type { Employee, ThreadDetail, ThreadSummary, TripDetail, TripEvent, WorkflowResult } from "./types";
+import type { Employee, GmailStatus, ThreadDetail, ThreadSummary, TripDetail, TripEvent, WorkflowResult } from "./types";
 
 function StatusBadge({ status }: { status: string | null }) {
   if (!status) return null;
   return <span className={`badge badge-${status}`}>{label(status)}</span>;
+}
+
+function GmailChip({ g }: { g: GmailStatus | null }) {
+  if (!g || !g.enabled) return <span className="gmail-chip gmail-off">Gmail: off (simulated inbox only)</span>;
+  const polled = g.last_poll_at ? new Date(g.last_poll_at).toLocaleTimeString() : "not yet";
+  if (g.state === "connected")
+    return <span className="gmail-chip gmail-on" title={`Agent mailbox ${g.agent_email}`}>● Gmail connected · {g.agent_email} · polling every {g.poll_interval_seconds}s · last poll {polled}
+      {(g.inbound_failed > 0 || g.deliveries_failed > 0) && <strong> · {g.inbound_failed} inbound / {g.deliveries_failed} outbound failing, retrying</strong>}</span>;
+  const detail = g.last_error ?? g.problems.join(" ");
+  return <span className="gmail-chip gmail-bad">● Gmail {g.state.replace("_", " ")}{detail && `: ${detail}`}</span>;
 }
 
 function ThreadList({ threads, selected, onSelect, onNew, onOps }: {
@@ -19,7 +29,7 @@ function ThreadList({ threads, selected, onSelect, onNew, onOps }: {
       <h2>Inbox <span className="head-btns"><button className="new-btn" onClick={onOps}>✈ Flight Ops</button><button className="new-btn" onClick={onNew}>+ New Email</button></span></h2>
       {threads.map((t) => (
         <button key={t.id} className={`thread ${t.id === selected ? "active" : ""}`} onClick={() => onSelect(t.id)}>
-          <div className="row"><strong>{t.employee_name}</strong><span>{t.disrupted && <span className="badge badge-disrupted">⚠ Disrupted</span>} <StatusBadge status={t.trip_status} /></span></div>
+          <div className="row"><strong>{t.employee_name} {t.source === "gmail" && <span className="badge badge-gmail" title="Linked to a real Gmail conversation">✉ Gmail</span>}</strong><span>{t.disrupted && <span className="badge badge-disrupted">⚠ Disrupted</span>} <StatusBadge status={t.trip_status} /></span></div>
           <div className="subject">{t.subject}</div>
           <div className="preview">{t.latest_message_preview}</div>
         </button>
@@ -28,7 +38,7 @@ function ThreadList({ threads, selected, onSelect, onNew, onOps }: {
   );
 }
 
-function Conversation({ thread, onSent }: { thread: ThreadDetail; onSent: (r: WorkflowResult) => Promise<void> }) {
+function Conversation({ thread, source, onSent }: { thread: ThreadDetail; source: "gmail" | "simulated"; onSent: (r: WorkflowResult) => Promise<void> }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +61,7 @@ function Conversation({ thread, onSent }: { thread: ThreadDetail; onSent: (r: Wo
 
   return (
     <main className="panel conversation">
-      <header><h2>{thread.subject}</h2><div className="muted">{thread.employee.name} · {thread.employee.email}</div></header>
+      <header><h2>{thread.subject} {source === "gmail" && <span className="badge badge-gmail">✉ Gmail</span>}</h2><div className="muted">{thread.employee.name} · {thread.employee.email}</div></header>
       <div className="messages">
         {thread.messages.map((m) => (
           <div key={m.id} className={`bubble ${m.direction}`}>
@@ -65,7 +75,7 @@ function Conversation({ thread, onSent }: { thread: ThreadDetail; onSent: (r: Wo
       {error && <div className="send-error">{error}</div>}
       <form className="reply" onSubmit={submit}>
         <textarea value={text} onChange={(e) => setText(e.target.value)} disabled={sending} rows={3}
-          placeholder={`Reply as ${thread.employee.name} (simulated email)`} />
+          placeholder={source === "gmail" ? `Reply as ${thread.employee.name} from this page. The agent's answer will also be emailed to the real Gmail address.` : `Reply as ${thread.employee.name} (simulated email)`} />
         <button disabled={sending || !text.trim()}>{sending ? "Sending…" : "Send"}</button>
       </form>
     </main>
@@ -239,13 +249,30 @@ export default function App() {
   const [ops, setOps] = useState(false);
   const [llmOk, setLlmOk] = useState(true);
 
-  const loadThreads = () => fetchThreads().then(setThreads);
+  const [gmail, setGmail] = useState<GmailStatus | null>(null);
+  const signature = useRef("");
+
+  const sigOf = (ts: ThreadSummary[]) => ts.map((t) => `${t.id}:${t.latest_message_at}:${t.trip_status}:${t.disrupted}:${t.source}`).join("|");
+  const loadThreads = async () => { const ts = await fetchThreads(); signature.current = sigOf(ts); setThreads(ts); };
+
+  // Gmail threads change without any click here, so poll; reload the open thread only when something actually changed.
+  useEffect(() => {
+    const id = setInterval(async () => {
+      try {
+        const ts = await fetchThreads();
+        if (sigOf(ts) !== signature.current) { signature.current = sigOf(ts); setThreads(ts); setVersion((v) => v + 1); }
+        setGmail(await fetchGmailStatus());
+      } catch { /* backend briefly unreachable: keep showing what we have */ }
+    }, 5000);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
     fetchThreads()
-      .then((ts) => { setThreads(ts); if (ts.length) setSelected(ts[0].id); })
+      .then((ts) => { signature.current = sigOf(ts); setThreads(ts); if (ts.length) setSelected(ts[0].id); })
       .catch((e) => setError(String(e)));
     fetchHealth().then((h) => setLlmOk(h.llm_configured)).catch(() => undefined);
+    fetchGmailStatus().then(setGmail).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -265,11 +292,14 @@ export default function App() {
   return (
     <div className="app">
       <div className="sim-banner">
-        Simulated email environment: no real email is sent and all flight bookings are simulated.
+        {gmail?.enabled
+          ? <>Emails may be real: threads marked ✉ Gmail are sent to and received from a real mailbox. <strong className="ok">All flight bookings are simulated.</strong></>
+          : <>Simulated email environment: no real email is sent and all flight bookings are simulated.</>}
+        {" "}<GmailChip g={gmail} />
         {!llmOk && <strong> OPENAI_API_KEY is not set in .env, so sending emails will fail until it is added and the backend is restarted.</strong>}
       </div>
       <ThreadList threads={threads} selected={selected} onSelect={setSelected} onNew={() => setComposing(true)} onOps={() => setOps(true)} />
-      {thread ? <Conversation thread={thread} onSent={onSent} /> : <main className="panel"><p className="muted">Select a thread.</p></main>}
+      {thread ? <Conversation thread={thread} source={threads.find((t) => t.id === thread.id)?.source ?? "simulated"} onSent={onSent} /> : <main className="panel"><p className="muted">Select a thread.</p></main>}
       <TripPanel trip={thread?.trip ?? null} version={version} onChanged={() => onSent({ thread_id: thread?.id ?? -1 } as WorkflowResult)} />
       {ops && <FlightOperations onClose={() => setOps(false)} onDone={async () => { await loadThreads(); setVersion((v) => v + 1); }} />}
       {composing && <NewEmailDialog onClose={() => setComposing(false)} onSent={onSent} />}

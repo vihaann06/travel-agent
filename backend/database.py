@@ -184,6 +184,54 @@ CREATE TABLE IF NOT EXISTS events (
     payload_json TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+-- Gmail adapter state (Sprint 6A). Business tables are untouched; these only map Gmail ids to internal ids.
+CREATE TABLE IF NOT EXISTS gmail_threads (
+    gmail_thread_id TEXT PRIMARY KEY,
+    thread_id INTEGER NOT NULL UNIQUE REFERENCES threads(id),
+    subject TEXT NOT NULL,
+    last_rfc_message_id TEXT,          -- RFC 2822 Message-ID of the newest message, for In-Reply-To
+    references_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+
+-- One row per Gmail message we have seen; 'done' rows are never reprocessed.
+CREATE TABLE IF NOT EXISTS gmail_inbound (
+    gmail_message_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL CHECK (status IN ('processing','done','failed','gave_up','ignored')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    thread_id INTEGER REFERENCES threads(id),
+    updated_at TEXT NOT NULL
+);
+
+-- Delivery status per outbound messages row. 'sent' rows are never resent.
+CREATE TABLE IF NOT EXISTS gmail_deliveries (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(id),
+    gmail_thread_id TEXT,
+    gmail_message_id TEXT,
+    status TEXT NOT NULL CHECK (status IN ('sending','sent','failed','skipped')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    sent_at TEXT
+);
+
+-- Delivery status of approval requests sent to the real manager (rows of the simulated outbox table).
+CREATE TABLE IF NOT EXISTS gmail_outbox_deliveries (
+    outbox_id INTEGER PRIMARY KEY REFERENCES outbox(id),
+    gmail_message_id TEXT,
+    status TEXT NOT NULL CHECK (status IN ('sending','sent','failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    sent_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS gmail_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 

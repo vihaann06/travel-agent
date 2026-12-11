@@ -35,7 +35,8 @@ def list_threads(conn) -> list[dict]:
                (SELECT substr(replace(m.body, char(10), ' '), 1, 120) FROM messages m
                   WHERE m.thread_id = th.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS latest_message_preview,
                (SELECT MAX(m.created_at) FROM messages m WHERE m.thread_id = th.id) AS latest_message_at,
-               EXISTS(SELECT 1 FROM recoveries r WHERE r.trip_id = th.trip_id AND r.status = 'open') AS disrupted
+               EXISTS(SELECT 1 FROM recoveries r WHERE r.trip_id = th.trip_id AND r.status = 'open') AS disrupted,
+               CASE WHEN EXISTS(SELECT 1 FROM gmail_threads g WHERE g.thread_id = th.id) THEN 'gmail' ELSE 'simulated' END AS source
         FROM threads th
         JOIN employees e ON e.id = th.employee_id
         LEFT JOIN trips t ON t.id = th.trip_id

@@ -136,6 +136,22 @@ class TripDetail(Trip):
     approvals: list[ApprovalDetail]
 
 
+class GmailStatus(BaseModel):
+    enabled: bool
+    state: Literal["disabled", "misconfigured", "not_authenticated", "connecting", "connected", "error"]
+    agent_email: str
+    employees: list[str] = []            # masked allowlisted traveler addresses
+    manager_email: str | None = None     # masked
+    poll_interval_seconds: float
+    last_poll_at: str | None = None
+    last_error: str | None = None
+    problems: list[str] = []
+    linked_threads: int = 0
+    inbound_failed: int = 0
+    deliveries_failed: int = 0
+    deliveries_sent: int = 0
+
+
 class ThreadSummary(BaseModel):
     id: int
     subject: str
@@ -146,6 +162,7 @@ class ThreadSummary(BaseModel):
     latest_message_preview: str | None
     latest_message_at: str | None
     disrupted: bool = False   # an open flight-disruption recovery exists
+    source: Literal["gmail", "simulated"] = "simulated"   # gmail = linked to a real Gmail conversation
 
 
 class ThreadDetail(BaseModel):

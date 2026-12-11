@@ -93,3 +93,12 @@ dl { margin: 0; }
 .head-btns { margin-left: auto; display: flex; gap: 6px; } .head-btns .new-btn { margin-left: 0; }
 .bad { color: #b91c1c; } .warn { color: #b45309; }
 .dialog label.inline { flex-direction: row; align-items: center; gap: 6px; } .radios { display: flex; gap: 16px; align-items: center; font-size: 13px; }
+
+/* Gmail (Sprint 6A) */
+.badge-gmail { background: #dbeafe; color: #1e40af; font-weight: 600; }
+.sim-banner strong.ok { color: #86efac; }
+.gmail-chip { display: inline-block; margin-left: 10px; padding: 1px 8px; border-radius: 10px; font-size: 11px; }
+.gmail-off { background: #334155; color: #cbd5e1; }
+.gmail-on { background: #14532d; color: #bbf7d0; }
+.gmail-on strong { color: #fde68a; }
+.gmail-bad { background: #7f1d1d; color: #fecaca; }

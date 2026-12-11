@@ -1,4 +1,4 @@
-import type { Communication, DisruptionResult, FlightOps, Employee, ManagerResult, OptionsResult, ThreadDetail, ThreadSummary, TripEvent, WorkflowResult } from "./types";
+import type { GmailStatus, Communication, DisruptionResult, FlightOps, Employee, ManagerResult, OptionsResult, ThreadDetail, ThreadSummary, TripEvent, WorkflowResult } from "./types";
 
 export class ApiError extends Error {}
 
@@ -23,6 +23,7 @@ export const fetchThreads = () => request<ThreadSummary[]>("/api/threads");
 export const fetchThread = (id: number) => request<ThreadDetail>(`/api/threads/${id}`);
 export const fetchOptions = (tripId: number) => request<OptionsResult>(`/api/trips/${tripId}/options`);
 export const fetchEvents = (tripId: number) => request<TripEvent[]>(`/api/trips/${tripId}/events`);
+export const fetchGmailStatus = () => request<GmailStatus>("/api/gmail/status");
 export const fetchEmployees = () => request<Employee[]>("/api/employees");
 export const fetchHealth = () => request<{ status: string; llm_configured: boolean }>("/health");
 export const sendReply = (threadId: number, body: string) => post<WorkflowResult>(`/api/threads/${threadId}/emails`, { body });

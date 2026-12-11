@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from . import models
 from .database import fetch_all, fetch_one, get_db
 from .seed import seed_if_empty
-from .services import llm, queries
+from .services import gmail_adapter, llm, queries
 from .services.disruptions import DisruptionEvent, DisruptionResult, handle_flight_disruption
 from .services.workflow import (CommunicationResult, ManagerResult, WorkflowError, WorkflowResult, handle_incoming_email,
                                 handle_manager_email, retry_communication)
@@ -19,7 +19,11 @@ from .services.policy import load_policy
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     seed_if_empty()  # creates schema; seeds only when the DB is empty
-    yield
+    gmail_adapter.start_runtime()  # no-op unless GMAIL_ENABLED=true and fully configured
+    try:
+        yield
+    finally:
+        gmail_adapter.stop_runtime()
 
 
 app = FastAPI(title="Travel Agent API", lifespan=lifespan)
@@ -43,6 +47,11 @@ async def _workflow_error(_: Request, exc: WorkflowError):
 @app.get("/health", response_model=models.Health)
 def health():
     return {"status": "ok", "llm_configured": llm.llm_configured()}
+
+
+@app.get("/api/gmail/status", response_model=models.GmailStatus)
+def gmail_status():
+    return gmail_adapter.get_runtime().status()
 
 
 @app.get("/api/threads", response_model=list[models.ThreadSummary])

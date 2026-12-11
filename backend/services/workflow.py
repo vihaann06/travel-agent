@@ -580,31 +580,37 @@ def handle_incoming_email(*, body: str, thread_id: int | None = None, employee_i
     llm.ensure_configured()  # fail before persisting anything if the LLM is unavailable
     now = now or clock()
 
-    # A: persist inbound
+    # A: persist inbound (idempotent on external_id; a duplicate whose decision was never recorded resumes at B)
     with get_db(immediate=True) as conn:
-        if external_id:
-            dup = fetch_one(conn, "SELECT id, thread_id FROM messages WHERE external_id = ?", (external_id,))
-            if dup:
-                t = fetch_one(conn, "SELECT trip_id FROM threads WHERE id = ?", (dup["thread_id"],))
+        dup = fetch_one(conn, "SELECT * FROM messages WHERE external_id = ?", (external_id,)) if external_id else None
+        if dup:
+            decided = fetch_one(conn, "SELECT id FROM events WHERE event_type = 'agent.decision' "
+                                      "AND json_extract(payload_json, '$.inbound_message_id') = ?", (dup["id"],))
+            t = fetch_one(conn, "SELECT * FROM threads WHERE id = ?", (dup["thread_id"],))
+            if decided:
                 return WorkflowResult(thread_id=dup["thread_id"], trip_id=t["trip_id"], inbound_message_id=dup["id"],
                                       action="duplicate_ignored", duplicate=True)
-        if thread_id is None:
-            if employee_id is None or not (subject or "").strip():
-                raise WorkflowError("employee_id and subject are required to start a new thread.")
-            if not queries.get_employee(conn, employee_id):
-                raise WorkflowError(f"Employee {employee_id} not found.", 404)
-            trip_id = execute(conn, "INSERT INTO trips (employee_id, status, revision, preferences_json, created_at, updated_at) "
-                                    "VALUES (?, 'draft', 1, '{}', ?, ?)", (employee_id, _iso(now), _iso(now)))
-            thread_id = execute(conn, "INSERT INTO threads (employee_id, trip_id, subject, created_at) VALUES (?, ?, ?, ?)",
-                                (employee_id, trip_id, subject.strip(), _iso(now)))
-        thread = fetch_one(conn, "SELECT * FROM threads WHERE id = ?", (thread_id,))
-        if not thread:
-            raise WorkflowError(f"Thread {thread_id} not found.", 404)
-        emp = queries.get_employee(conn, thread["employee_id"])
-        trip_id = thread["trip_id"]
-        inbound_id = execute(conn, "INSERT INTO messages (thread_id, sender, recipient, body, direction, created_at, external_id) "
-                                   "VALUES (?, ?, ?, ?, 'inbound', ?, ?)", (thread_id, emp["email"], AGENT_EMAIL, body.strip(), _iso(now), external_id))
-        record_event(conn, "email.received", {"message_id": inbound_id, "thread_id": thread_id, "trip_id": trip_id}, _iso(now))
+            # Earlier attempt stored the email but failed before deciding: nothing was executed, so resume from interpretation.
+            thread, inbound_id, thread_id, trip_id, body = t, dup["id"], t["id"], t["trip_id"], dup["body"]
+            emp = queries.get_employee(conn, t["employee_id"])
+        else:
+            if thread_id is None:
+                if employee_id is None or not (subject or "").strip():
+                    raise WorkflowError("employee_id and subject are required to start a new thread.")
+                if not queries.get_employee(conn, employee_id):
+                    raise WorkflowError(f"Employee {employee_id} not found.", 404)
+                trip_id = execute(conn, "INSERT INTO trips (employee_id, status, revision, preferences_json, created_at, updated_at) "
+                                        "VALUES (?, 'draft', 1, '{}', ?, ?)", (employee_id, _iso(now), _iso(now)))
+                thread_id = execute(conn, "INSERT INTO threads (employee_id, trip_id, subject, created_at) VALUES (?, ?, ?, ?)",
+                                    (employee_id, trip_id, subject.strip(), _iso(now)))
+            thread = fetch_one(conn, "SELECT * FROM threads WHERE id = ?", (thread_id,))
+            if not thread:
+                raise WorkflowError(f"Thread {thread_id} not found.", 404)
+            emp = queries.get_employee(conn, thread["employee_id"])
+            trip_id = thread["trip_id"]
+            inbound_id = execute(conn, "INSERT INTO messages (thread_id, sender, recipient, body, direction, created_at, external_id) "
+                                       "VALUES (?, ?, ?, ?, 'inbound', ?, ?)", (thread_id, emp["email"], AGENT_EMAIL, body.strip(), _iso(now), external_id))
+            record_event(conn, "email.received", {"message_id": inbound_id, "thread_id": thread_id, "trip_id": trip_id}, _iso(now))
 
     # B: interpret
     with get_db() as conn:
@@ -623,7 +629,7 @@ def handle_incoming_email(*, body: str, thread_id: int | None = None, employee_i
     with get_db(immediate=True) as conn:
         decision = decide_and_execute(conn, thread, emp, interp, inbound_id, now)
         record_event(conn, "agent.decision", {"trip_id": trip_id, "thread_id": thread_id, "action": decision.action,
-                                              "outcome": decision.extras.get("outcome"), "booking_id": decision.booking_id,
+                                              "inbound_message_id": inbound_id, "outcome": decision.extras.get("outcome"), "booking_id": decision.booking_id,
                                               "approval_id": decision.approval_id,
                                               "option_flight_ids": [o["flight_id"] for o in decision.extras.get("options", [])]}, _iso(now))
         employee_comm, manager_comm = _queue_decision_emails(conn, decision, thread, emp, trip_id, now)

@@ -141,6 +141,41 @@ Workflow: `POST /api/threads/{id}/emails {body}` and `POST /api/threads {employe
 - **Cancelled flights:** the booking record stays, but it is described as not usable, and its seats are not restored to inventory.
 - **Demo:** Flight Ops -> cancel VS 4 (Elena Petrova) -> read her thread -> reply "Please book the first alternative."
 
+## Real Gmail (Sprint 6A)
+
+A thin adapter (`backend/services/gmail_adapter.py`) polls the agent mailbox and calls the same `handle_incoming_email()` the simulated inbox uses;
+every reply the workflow writes for your mapped employee is also sent through Gmail. Flight bookings stay simulated. Gmail is **off by default**
+and the simulated inbox keeps working either way.
+
+One-time setup (the OAuth client file must already be at `~/.config/travel-agent/credentials.json`):
+
+```bash
+cd ~/travel-agent
+.venv/bin/pip install -r backend/requirements.txt
+.venv/bin/python scripts/gmail_auth.py        # browser opens: sign in as <agent mailbox>
+```
+
+Then edit `.env` (it is gitignored; keep real addresses there and nowhere else):
+
+```bash
+GMAIL_EMPLOYEES=Ann Lee <ann@example.com>, Bob Roy <bob@example.com>   # the only senders answered as travelers
+GMAIL_MANAGER=Boss <boss@example.com>                                   # the only person who can approve; all employees report to them
+GMAIL_ENABLED=true
+```
+
+At startup the adapter creates one employee row per address (and one manager row) if missing; existing and seeded users are untouched.
+Restart the backend (`.env` is read at startup) and the frontend as usual. The banner shows "Gmail connected"; Gmail threads carry a blue badge.
+To try it: from an employee address, email the agent mailbox ("I need to fly from Boston to Chicago on Dec 15"), wait ~10 s for the reply, reply in Gmail, and watch the thread update at http://localhost:5173.
+For an approval: ask for a last-minute flight and say "go ahead and book it"; the manager receives the request by email and replies `APPROVE <id>` or `REJECT <id>`; the employee is then emailed the outcome.
+
+Rules the adapter enforces: only allowlisted employees and the manager are answered (other senders, the agent's own mail and auto-replies are ignored and left untouched);
+emails go only to allowlisted addresses (never `@acme-corp.example`); approval requests go to the real `GMAIL_MANAGER` and only for trips of real employees, while seeded managers stay simulated;
+only messages created after the first poll are sent, so seeded and earlier conversations are never emailed; a proactive disruption email for your employee opens a new Gmail conversation.
+Replies keep the Gmail thread id, `In-Reply-To`/`References`, and the subject `Re: <original subject>` (Gmail only threads when the subject matches).
+Delivery and processing state live in `gmail_inbound` / `gmail_deliveries`, so a message is never processed twice and a delivered one is never resent.
+Failures (LLM or Gmail) are retried with backoff (5 attempts inbound/outbound, 3 for reply composition) without repeating a booking.
+Status: `GET /api/gmail/status`. Never commit `credentials.json` or `token.json` (both are gitignored).
+
 ## Config
 
 See `.env.example`. Real shell environment variables override `.env`.
