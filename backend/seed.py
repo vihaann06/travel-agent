@@ -101,6 +101,9 @@ def seed() -> dict[str, int]:
                 "payload_json": json.dumps({"message_id": m["id"], "thread_id": m["thread_id"]}),
                 "created_at": created,
             })
+        for pr in data.get("proposals", []):  # option order as listed in the seeded agent email
+            upsert(conn, "proposals", {"id": pr["id"], "trip_id": pr["trip_id"], "trip_revision": pr["trip_revision"],
+                                       "flight_ids_json": json.dumps(pr["flight_ids"]), "created_at": rel_utc(pr["created"])})
         for b in data["bookings"]:
             created = rel_utc(b["created"])
             upsert(conn, "bookings", {

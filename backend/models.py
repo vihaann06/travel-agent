@@ -9,6 +9,7 @@ TripStatus = Literal["draft", "options_proposed", "awaiting_approval", "booked",
 
 class Health(BaseModel):
     status: Literal["ok"]
+    llm_configured: bool = False
 
 
 class Employee(BaseModel):
@@ -41,6 +42,7 @@ class Message(BaseModel):
     body: str
     direction: Literal["inbound", "outbound"]
     created_at: str
+    subject: str | None = None
 
 
 class Booking(BaseModel):
@@ -224,3 +226,10 @@ class OptionsResult(BaseModel):
     best_exception_candidate_id: int | None    # best approval-required flight, when any exist
     reasons: list[Reason]                      # why this outcome
     filtering_reasons: list[Reason]            # why flights on the route/date were excluded
+
+
+class EventOut(BaseModel):
+    id: int
+    event_type: str
+    created_at: str
+    payload: dict[str, Any]

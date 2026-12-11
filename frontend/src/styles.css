@@ -3,7 +3,7 @@
 body { margin: 0; background: var(--bg); }
 h2 { font-size: 16px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
 h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 8px; }
-.app { display: grid; grid-template-columns: 300px minmax(0, 1fr) 340px; height: 100vh; }
+.app { display: grid; grid-template-columns: 300px minmax(0, 1fr) 340px; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
 .panel { background: #fff; border-right: 1px solid var(--border); padding: 16px; overflow-y: auto; }
 .details { border-right: 0; border-left: 1px solid var(--border); }
 .muted { color: var(--muted); font-size: 13px; }
@@ -53,3 +53,24 @@ dl { margin: 0; }
 .rule-passed .icon { color: #16a34a; } .rule-failed { color: #92400e; } .rule-failed .icon { color: #d97706; }
 .rule-not_applicable { color: var(--muted); }
 .error-inline { color: #b91c1c; font-size: 13px; }
+
+.sim-banner { grid-column: 1 / -1; background: #1e293b; color: #e2e8f0; font-size: 12px; padding: 6px 16px; }
+.sim-banner strong { color: #fca5a5; }
+.new-btn { margin-left: auto; font-size: 12px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--accent); background: #fff; color: var(--accent); cursor: pointer; }
+.list h2 { display: flex; }
+.msg-subject { font-weight: 600; font-size: 13px; margin-bottom: 4px; }
+.bubble.pending { opacity: .7; font-style: italic; }
+.send-error { background: #fef2f2; color: #b91c1c; padding: 8px 16px; font-size: 13px; border-top: 1px solid #fecaca; }
+.reply button:not(:disabled) { background: var(--accent); color: #fff; cursor: pointer; }
+.overlay { position: fixed; inset: 0; background: rgba(15,23,42,.45); display: flex; align-items: center; justify-content: center; z-index: 10; }
+.dialog { background: #fff; border-radius: 10px; padding: 20px; width: 480px; display: flex; flex-direction: column; gap: 10px; }
+.dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.dialog input, .dialog select, .dialog textarea { font: inherit; padding: 8px; border: 1px solid var(--border); border-radius: 6px; color: #111827; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.dialog-actions button { padding: 8px 16px; border-radius: 6px; border: 1px solid var(--border); background: #fff; cursor: pointer; }
+.dialog-actions .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.dialog-actions button:disabled { opacity: .5; cursor: default; }
+.history { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+.history li { padding: 6px 0 6px 10px; border-left: 2px solid var(--border); margin-bottom: 4px; }
+.history li.ev-error { border-left-color: #dc2626; color: #b91c1c; }
+.history pre { white-space: pre-wrap; font: inherit; background: var(--bg); padding: 8px; border-radius: 6px; }

@@ -1,20 +1,20 @@
 import { useEffect, useState } from "react";
-import { fetchThread, fetchThreads } from "./api";
+import { fetchEmployees, fetchEvents, fetchHealth, fetchThread, fetchThreads, sendNewEmail, sendReply } from "./api";
 import { label, localTime, money, utcStamp } from "./format";
 import PolicyEvaluations from "./PolicyEvaluations";
-import type { ThreadDetail, ThreadSummary, TripDetail } from "./types";
+import type { Employee, ThreadDetail, ThreadSummary, TripDetail, TripEvent, WorkflowResult } from "./types";
 
 function StatusBadge({ status }: { status: string | null }) {
   if (!status) return null;
   return <span className={`badge badge-${status}`}>{label(status)}</span>;
 }
 
-function ThreadList({ threads, selected, onSelect }: {
-  threads: ThreadSummary[]; selected: number | null; onSelect: (id: number) => void;
+function ThreadList({ threads, selected, onSelect, onNew }: {
+  threads: ThreadSummary[]; selected: number | null; onSelect: (id: number) => void; onNew: () => void;
 }) {
   return (
     <aside className="panel list">
-      <h2>Inbox</h2>
+      <h2>Inbox <button className="new-btn" onClick={onNew}>+ New Email</button></h2>
       {threads.map((t) => (
         <button key={t.id} className={`thread ${t.id === selected ? "active" : ""}`} onClick={() => onSelect(t.id)}>
           <div className="row"><strong>{t.employee_name}</strong><StatusBadge status={t.trip_status} /></div>
@@ -26,7 +26,27 @@ function ThreadList({ threads, selected, onSelect }: {
   );
 }
 
-function Conversation({ thread }: { thread: ThreadDetail }) {
+function Conversation({ thread, onSent }: { thread: ThreadDetail; onSent: (r: WorkflowResult) => Promise<void> }) {
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => { setText(""); setError(null); }, [thread.id]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!text.trim() || sending) return;
+    setSending(true); setError(null);
+    try {
+      const r = await sendReply(thread.id, text);
+      setText("");
+      await onSent(r);
+    } catch (err) {
+      setError(String(err instanceof Error ? err.message : err));
+      await onSent({ thread_id: thread.id } as WorkflowResult); // the inbound email may have been saved; show actual state
+    } finally { setSending(false); }
+  }
+
   return (
     <main className="panel conversation">
       <header><h2>{thread.subject}</h2><div className="muted">{thread.employee.name} · {thread.employee.email}</div></header>
@@ -34,15 +54,96 @@ function Conversation({ thread }: { thread: ThreadDetail }) {
         {thread.messages.map((m) => (
           <div key={m.id} className={`bubble ${m.direction}`}>
             <div className="meta">{m.direction === "inbound" ? m.sender : "Travel agent"} · {utcStamp(m.created_at)}</div>
+            {m.subject && <div className="msg-subject">{m.subject}</div>}
             <div className="body">{m.body}</div>
           </div>
         ))}
+        {sending && <div className="bubble outbound pending">Processing email… (interpreting, searching, composing a reply)</div>}
       </div>
-      <form className="reply" onSubmit={(e) => e.preventDefault()}>
-        <textarea disabled placeholder="Replies are not implemented yet (coming in a later sprint)" rows={3} />
-        <button disabled>Send</button>
+      {error && <div className="send-error">{error}</div>}
+      <form className="reply" onSubmit={submit}>
+        <textarea value={text} onChange={(e) => setText(e.target.value)} disabled={sending} rows={3}
+          placeholder={`Reply as ${thread.employee.name} (simulated email)`} />
+        <button disabled={sending || !text.trim()}>{sending ? "Sending…" : "Send"}</button>
       </form>
     </main>
+  );
+}
+
+function NewEmailDialog({ onClose, onSent }: { onClose: () => void; onSent: (r: WorkflowResult) => Promise<void> }) {
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [employeeId, setEmployeeId] = useState<number | null>(null);
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchEmployees().then((es) => {
+      const staff = es.filter((e) => e.manager_id !== null);
+      setEmployees(staff); if (staff.length) setEmployeeId(staff[0].id);
+    }).catch((e) => setError(String(e)));
+  }, []);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (employeeId == null) return;
+    setSending(true); setError(null);
+    try {
+      const r = await sendNewEmail(employeeId, subject, body);
+      await onSent(r); onClose();
+    } catch (err) {
+      setError(String(err instanceof Error ? err.message : err));
+      await onSent({ thread_id: -1 } as WorkflowResult);
+    } finally { setSending(false); }
+  }
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <h2>New email to the travel desk <span className="muted">(simulated)</span></h2>
+        <label>From<select value={employeeId ?? ""} onChange={(e) => setEmployeeId(+e.target.value)} disabled={sending}>
+          {employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
+        <label>Subject<input value={subject} onChange={(e) => setSubject(e.target.value)} disabled={sending} /></label>
+        <label>Message<textarea rows={6} value={body} onChange={(e) => setBody(e.target.value)} disabled={sending}
+          placeholder="e.g. I need to fly from Boston to Chicago next Tuesday morning." /></label>
+        {error && <div className="send-error">{error}</div>}
+        <div className="dialog-actions">
+          <button type="button" onClick={onClose} disabled={sending}>Cancel</button>
+          <button className="primary" disabled={sending || !subject.trim() || !body.trim()}>{sending ? "Processing…" : "Send"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+const EVENT_LABELS: Record<string, (p: any) => string> = {
+  "email.received": () => "Email received",
+  "email.sent": (p) => `Reply sent${p.subject ? `: ${p.subject}` : ""}`,
+  "agent.interpreted": (p) => `Interpreted as ${label(p.intent)}${p.authorizes_booking ? " (booking authorized)" : ""}${Object.keys(p.changes ?? {}).length ? `; updated ${Object.keys(p.changes).join(", ")}` : ""}${p.issues?.length ? `; issues: ${p.issues.join(", ")}` : ""}`,
+  "agent.decision": (p) => `Decision: ${label(p.action)}`,
+  "proposal.created": (p) => `Proposed flights ${p.flight_ids.map((i: number) => `#${i}`).join(", ")}`,
+  "approval.requested": (p) => `Manager approval #${p.approval_id} requested for flight #${p.flight_id}`,
+  "booking.confirmed": (p) => `Booked flight #${p.flight_id}${p.booked_price != null ? ` at ${money(p.booked_price)}` : ""} (simulated)`,
+  "outbox.queued": (p) => `Manager email queued to ${p.recipient}`,
+  "agent.error": (p) => `Error during ${p.phase}: ${p.error}${p.state_committed ? " (state was saved; nothing was repeated)" : ""}`,
+};
+
+function DecisionHistory({ tripId, version }: { tripId: number; version: number }) {
+  const [events, setEvents] = useState<TripEvent[] | null>(null);
+  useEffect(() => { fetchEvents(tripId).then(setEvents).catch(() => setEvents([])); }, [tripId, version]);
+  if (!events) return <p className="muted">Loading…</p>;
+  if (!events.length) return <p className="placeholder">No events yet.</p>;
+  return (
+    <ol className="history">
+      {events.map((e) => (
+        <li key={e.id} className={e.event_type === "agent.error" ? "ev-error" : ""}>
+          <span className="muted">{utcStamp(e.created_at)}</span>
+          <div>{(EVENT_LABELS[e.event_type] ?? (() => e.event_type))(e.payload)}</div>
+          {e.event_type === "outbox.queued" && <details><summary>{e.payload.subject}</summary><pre>{e.payload.body}</pre></details>}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -52,7 +153,7 @@ function Field({ name, value }: { name: string; value: React.ReactNode }) {
   );
 }
 
-function TripPanel({ trip }: { trip: TripDetail | null }) {
+function TripPanel({ trip, version }: { trip: TripDetail | null; version: number }) {
   if (!trip) return <aside className="panel details"><h2>Trip</h2><p className="muted">No trip linked.</p></aside>;
   const b = trip.booking;
   const notes = trip.preferences.notes as string | undefined;
@@ -85,8 +186,8 @@ function TripPanel({ trip }: { trip: TripDetail | null }) {
           </dl>
         ) : <p className="muted">No booking yet.</p>}
       </section>
-      <section><h3>Policy evaluations</h3><PolicyEvaluations tripId={trip.id} /></section>
-      <section><h3>Decision history</h3><p className="placeholder">Coming in a later sprint.</p></section>
+      <section><h3>Policy evaluations</h3><PolicyEvaluations tripId={trip.id} version={version} /></section>
+      <section><h3>Decision history</h3><DecisionHistory tripId={trip.id} version={version} /></section>
     </aside>
   );
 }
@@ -96,24 +197,43 @@ export default function App() {
   const [selected, setSelected] = useState<number | null>(null);
   const [thread, setThread] = useState<ThreadDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const [composing, setComposing] = useState(false);
+  const [llmOk, setLlmOk] = useState(true);
+
+  const loadThreads = () => fetchThreads().then(setThreads);
 
   useEffect(() => {
     fetchThreads()
       .then((ts) => { setThreads(ts); if (ts.length) setSelected(ts[0].id); })
       .catch((e) => setError(String(e)));
+    fetchHealth().then((h) => setLlmOk(h.llm_configured)).catch(() => undefined);
   }, []);
 
   useEffect(() => {
     if (selected == null) return;
     fetchThread(selected).then(setThread).catch((e) => setError(String(e)));
-  }, [selected]);
+  }, [selected, version]);
+
+  // Called after any send (success or failure): reload persisted state and select the affected thread.
+  async function onSent(r: WorkflowResult) {
+    await loadThreads();
+    if (r.thread_id > 0) setSelected(r.thread_id);
+    else { const ts = await fetchThreads(); setSelected(ts.reduce((m, t) => Math.max(m, t.id), 0)); }
+    setVersion((v) => v + 1);
+  }
 
   if (error) return <div className="error">Could not load data from the backend: {error}. Is the API running on port 8000?</div>;
   return (
     <div className="app">
-      <ThreadList threads={threads} selected={selected} onSelect={setSelected} />
-      {thread ? <Conversation thread={thread} /> : <main className="panel"><p className="muted">Select a thread.</p></main>}
-      <TripPanel trip={thread?.trip ?? null} />
+      <div className="sim-banner">
+        Simulated email environment: no real email is sent and all flight bookings are simulated.
+        {!llmOk && <strong> OPENAI_API_KEY is not set in .env, so sending emails will fail until it is added and the backend is restarted.</strong>}
+      </div>
+      <ThreadList threads={threads} selected={selected} onSelect={setSelected} onNew={() => setComposing(true)} />
+      {thread ? <Conversation thread={thread} onSent={onSent} /> : <main className="panel"><p className="muted">Select a thread.</p></main>}
+      <TripPanel trip={thread?.trip ?? null} version={version} />
+      {composing && <NewEmailDialog onClose={() => setComposing(false)} onSent={onSent} />}
     </div>
   );
 }

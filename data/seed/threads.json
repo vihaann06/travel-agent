@@ -247,5 +247,18 @@
       "status": "confirmed",
       "created": "D-7 09:31"
     }
+  ],
+  "proposals": [
+    {
+      "id": 1,
+      "trip_id": 2,
+      "trip_revision": 1,
+      "flight_ids": [
+        4,
+        2,
+        1
+      ],
+      "created": "D-3 14:07"
+    }
   ]
 }

@@ -1,12 +1,15 @@
 """FastAPI app: read-only endpoints for Sprint 1.  Run from repo root: uvicorn backend.main:app --reload"""
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from . import models
-from .database import get_db
+from .database import fetch_all, fetch_one, get_db
 from .seed import seed_if_empty
-from .services import queries
+from .services import llm, queries
+from .services.workflow import WorkflowError, WorkflowResult, handle_incoming_email
 from .services.options import evaluate_trip_options
 from .services.policy import load_policy
 
@@ -20,9 +23,24 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Travel Agent API", lifespan=lifespan)
 
 
+@app.exception_handler(llm.LLMConfigError)
+async def _llm_config_error(_: Request, exc: llm.LLMConfigError):
+    return JSONResponse(status_code=503, content={"detail": {"code": "llm_not_configured", "message": str(exc)}})
+
+
+@app.exception_handler(llm.LLMError)
+async def _llm_error(_: Request, exc: llm.LLMError):
+    return JSONResponse(status_code=502, content={"detail": {"code": "llm_error", "message": str(exc)}})
+
+
+@app.exception_handler(WorkflowError)
+async def _workflow_error(_: Request, exc: WorkflowError):
+    return JSONResponse(status_code=exc.status_code, content={"detail": {"code": "workflow_error", "message": str(exc)}})
+
+
 @app.get("/health", response_model=models.Health)
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "llm_configured": llm.llm_configured()}
 
 
 @app.get("/api/threads", response_model=list[models.ThreadSummary])
@@ -73,3 +91,46 @@ def flights(
 @app.get("/api/policy", response_model=models.Policy)
 def policy():
     return load_policy()
+
+
+class EmailIn(BaseModel):
+    body: str
+
+
+class NewThreadIn(BaseModel):
+    employee_id: int
+    subject: str
+    body: str
+
+
+@app.post("/api/threads/{thread_id}/emails", response_model=WorkflowResult)
+def submit_email(thread_id: int, email: EmailIn):
+    """Simulated inbound email on an existing thread; runs the full workflow and returns what was done."""
+    return handle_incoming_email(thread_id=thread_id, body=email.body)
+
+
+@app.post("/api/threads", response_model=WorkflowResult)
+def new_thread(req: NewThreadIn):
+    """Simulated inbound email that opens a new thread and trip for an existing employee."""
+    return handle_incoming_email(employee_id=req.employee_id, subject=req.subject, body=req.body)
+
+
+@app.get("/api/employees", response_model=list[models.Employee])
+def employees():
+    with get_db() as conn:
+        return fetch_all(conn, "SELECT id, name, email, manager_id FROM employees ORDER BY id")
+
+
+@app.get("/api/trips/{trip_id}/events", response_model=list[models.EventOut])
+def trip_events(trip_id: int):
+    """Workflow events (decision history) for a trip, oldest first."""
+    import json
+    with get_db() as conn:
+        if not fetch_one(conn, "SELECT id FROM trips WHERE id = ?", (trip_id,)):
+            raise HTTPException(404, f"Trip {trip_id} not found")
+        rows = fetch_all(conn, """
+            SELECT e.id, e.event_type, e.payload_json, e.created_at FROM events e
+            WHERE json_extract(e.payload_json, '$.trip_id') = ?
+               OR json_extract(e.payload_json, '$.thread_id') IN (SELECT id FROM threads WHERE trip_id = ?)
+            ORDER BY e.created_at, e.id""", (trip_id, trip_id))
+    return [{"id": r["id"], "event_type": r["event_type"], "created_at": r["created_at"], "payload": json.loads(r["payload_json"])} for r in rows]

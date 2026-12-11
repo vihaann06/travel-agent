@@ -29,14 +29,14 @@ function FlightCard({ ev, tag }: { ev: FlightEvaluation; tag?: string }) {
   );
 }
 
-export default function PolicyEvaluations({ tripId }: { tripId: number }) {
+export default function PolicyEvaluations({ tripId, version }: { tripId: number; version: number }) {
   const [data, setData] = useState<OptionsResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setData(null); setError(null);
+    setError(null);
     fetchOptions(tripId).then(setData).catch((e) => setError(String(e)));
-  }, [tripId]);
+  }, [tripId, version]);
 
   if (error) return <p className="error-inline">Could not load policy evaluation: {error}</p>;
   if (!data) return <p className="muted">Evaluating…</p>;

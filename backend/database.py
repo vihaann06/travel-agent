@@ -92,6 +92,28 @@ CREATE TABLE IF NOT EXISTS approvals (
     UNIQUE (trip_id, trip_revision, flight_id, approver_id)
 );
 
+-- Ordered flight options shown to the employee for a given trip revision (so "Option 2" resolves correctly).
+CREATE TABLE IF NOT EXISTS proposals (
+    id INTEGER PRIMARY KEY,
+    trip_id INTEGER NOT NULL REFERENCES trips(id),
+    trip_revision INTEGER NOT NULL,
+    flight_ids_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+-- Simulated outbound email that is not part of an employee thread (e.g. manager approval requests).
+CREATE TABLE IF NOT EXISTS outbox (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    trip_id INTEGER REFERENCES trips(id),
+    thread_id INTEGER REFERENCES threads(id),
+    approval_id INTEGER REFERENCES approvals(id),
+    recipient TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY,
     event_type TEXT NOT NULL,
@@ -116,10 +138,15 @@ def connect() -> sqlite3.Connection:
 
 
 @contextmanager
-def get_db() -> Iterator[sqlite3.Connection]:
-    """Connection that commits on success, rolls back on error, always closes."""
+def get_db(immediate: bool = False) -> Iterator[sqlite3.Connection]:
+    """Connection that commits on success, rolls back on error, always closes.
+
+    immediate=True takes the write lock up front (BEGIN IMMEDIATE), so a read-check-write sequence is atomic.
+    """
     conn = connect()
     try:
+        if immediate:
+            conn.execute("BEGIN IMMEDIATE")
         yield conn
         conn.commit()
     except Exception:
@@ -132,6 +159,12 @@ def get_db() -> Iterator[sqlite3.Connection]:
 def init_db() -> None:
     with get_db() as conn:
         conn.executescript(SCHEMA)
+        # Additive migrations for databases created by earlier sprints.
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(messages)")}
+        for col in ("external_id", "subject"):
+            if col not in cols:
+                conn.execute(f"ALTER TABLE messages ADD COLUMN {col} TEXT")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_external ON messages(external_id) WHERE external_id IS NOT NULL")
 
 
 def fetch_all(conn: sqlite3.Connection, sql: str, params: Sequence[Any] = ()) -> list[dict]:
@@ -157,3 +190,9 @@ def upsert(conn: sqlite3.Connection, table: str, row: dict[str, Any]) -> None:
         f"ON CONFLICT(id) DO UPDATE SET {updates}"
     )
     conn.execute(sql, [row[c] for c in cols])
+
+
+def record_event(conn: sqlite3.Connection, event_type: str, payload: dict, created_at: str) -> int:
+    import json
+    return execute(conn, "INSERT INTO events (event_type, payload_json, created_at) VALUES (?, ?, ?)",
+                   (event_type, json.dumps(payload), created_at))

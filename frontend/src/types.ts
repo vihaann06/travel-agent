@@ -9,7 +9,7 @@ export interface Flight {
 }
 export interface Message {
   id: number; thread_id: number; sender: string; recipient: string; body: string;
-  direction: "inbound" | "outbound"; created_at: string;
+  direction: "inbound" | "outbound"; created_at: string; subject?: string | null;
 }
 export interface Booking {
   id: number; trip_id: number; flight_id: number; booked_price: number;
@@ -53,3 +53,10 @@ export interface OptionsResult {
   recommended_flight_ids: number[]; best_recommended_flight_id: number | null;
   best_exception_candidate_id: number | null; reasons: Reason[]; filtering_reasons: Reason[];
 }
+
+// ---- Sprint 3
+export interface WorkflowResult {
+  thread_id: number; trip_id: number; inbound_message_id: number; outbound_message_id: number | null;
+  action: string; duplicate: boolean; booking_id: number | null; approval_id: number | null; outbox_ids: number[];
+}
+export interface TripEvent { id: number; event_type: string; created_at: string; payload: Record<string, any> }
