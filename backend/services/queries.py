@@ -1,0 +1,78 @@
+"""Read-side queries. Plain parameterized SQL returning dicts shaped for models.py."""
+import json
+import sqlite3
+
+from ..database import fetch_all, fetch_one
+
+
+def get_employee(conn: sqlite3.Connection, employee_id: int | None) -> dict | None:
+    if employee_id is None:
+        return None
+    return fetch_one(conn, "SELECT id, name, email, manager_id FROM employees WHERE id = ?", (employee_id,))
+
+
+def get_flight(conn: sqlite3.Connection, flight_id: int) -> dict | None:
+    return fetch_one(conn, "SELECT * FROM flights WHERE id = ?", (flight_id,))
+
+
+def list_flights(conn, origin=None, destination=None, date=None, cabin=None) -> list[dict]:
+    clauses, params = [], []
+    for col, val in (("origin", origin), ("destination", destination), ("cabin", cabin)):
+        if val:
+            clauses.append(f"{col} = ?")
+            params.append(val.upper() if col != "cabin" else val.lower())
+    if date:  # local departure date; departure_time starts with YYYY-MM-DD
+        clauses.append("substr(departure_time, 1, 10) = ?")
+        params.append(date)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    return fetch_all(conn, f"SELECT * FROM flights {where} ORDER BY departure_time, price", params)
+
+
+def list_threads(conn) -> list[dict]:
+    return fetch_all(conn, """
+        SELECT th.id, th.subject, th.employee_id, e.name AS employee_name,
+               th.trip_id, t.status AS trip_status,
+               (SELECT substr(replace(m.body, char(10), ' '), 1, 120) FROM messages m
+                  WHERE m.thread_id = th.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS latest_message_preview,
+               (SELECT MAX(m.created_at) FROM messages m WHERE m.thread_id = th.id) AS latest_message_at
+        FROM threads th
+        JOIN employees e ON e.id = th.employee_id
+        LEFT JOIN trips t ON t.id = th.trip_id
+        ORDER BY latest_message_at DESC, th.id DESC
+    """)
+
+
+def get_trip(conn, trip_id: int) -> dict | None:
+    trip = fetch_one(conn, "SELECT * FROM trips WHERE id = ?", (trip_id,))
+    if not trip:
+        return None
+    trip["preferences"] = json.loads(trip.pop("preferences_json") or "{}")
+    employee = get_employee(conn, trip["employee_id"])
+    trip["employee"] = employee
+    trip["manager"] = get_employee(conn, employee["manager_id"])
+    thread = fetch_one(conn, "SELECT id FROM threads WHERE trip_id = ?", (trip_id,))
+    trip["thread_id"] = thread["id"] if thread else None
+    booking = fetch_one(
+        conn, "SELECT * FROM bookings WHERE trip_id = ? ORDER BY (status = 'confirmed') DESC, id DESC LIMIT 1", (trip_id,)
+    )
+    if booking:
+        booking["flight"] = get_flight(conn, booking["flight_id"])
+    trip["booking"] = booking
+    trip["approvals"] = fetch_all(conn, "SELECT * FROM approvals WHERE trip_id = ? ORDER BY id", (trip_id,))
+    return trip
+
+
+def get_thread(conn, thread_id: int) -> dict | None:
+    thread = fetch_one(conn, "SELECT * FROM threads WHERE id = ?", (thread_id,))
+    if not thread:
+        return None
+    return {
+        "id": thread["id"],
+        "subject": thread["subject"],
+        "created_at": thread["created_at"],
+        "employee": get_employee(conn, thread["employee_id"]),
+        "messages": fetch_all(
+            conn, "SELECT * FROM messages WHERE thread_id = ? ORDER BY created_at, id", (thread_id,)
+        ),
+        "trip": get_trip(conn, thread["trip_id"]) if thread["trip_id"] else None,
+    }

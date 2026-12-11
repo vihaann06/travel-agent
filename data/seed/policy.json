@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "currency": "USD",
+  "enforced": false,
+  "rules": [
+    {
+      "id": "short_haul_economy",
+      "description": "Flights under six hours must be booked in economy class.",
+      "params": {"max_duration_minutes": 360, "required_cabin": "economy"}
+    },
+    {
+      "id": "price_premium_approval",
+      "description": "Flights costing more than 120% of the cheapest viable cabin-compliant alternative require manager approval.",
+      "params": {"max_ratio_to_cheapest": 1.2}
+    },
+    {
+      "id": "advance_booking_approval",
+      "description": "Bookings made fewer than seven days before departure require manager approval.",
+      "params": {"min_days_before_departure": 7}
+    },
+    {
+      "id": "rebooking_cost_approval",
+      "description": "Rebooking costs exceeding $200 above the original fare require manager approval.",
+      "params": {"max_increase_usd": 200}
+    }
+  ]
+}

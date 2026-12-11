@@ -1,0 +1,8 @@
+[
+  {"id": 1, "name": "Maria Chen",    "email": "maria.chen@acme-corp.example",    "manager_id": null},
+  {"id": 2, "name": "David Okafor",  "email": "david.okafor@acme-corp.example",  "manager_id": null},
+  {"id": 3, "name": "Priya Nair",    "email": "priya.nair@acme-corp.example",    "manager_id": 1},
+  {"id": 4, "name": "Marcus Reyes",  "email": "marcus.reyes@acme-corp.example",  "manager_id": 1},
+  {"id": 5, "name": "Elena Petrova", "email": "elena.petrova@acme-corp.example", "manager_id": 2},
+  {"id": 6, "name": "Tom Whitfield", "email": "tom.whitfield@acme-corp.example", "manager_id": 2}
+]
