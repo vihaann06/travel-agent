@@ -75,3 +75,12 @@ def find_candidates(conn: sqlite3.Connection, c: TripConstraints, now: datetime,
 def search_viable_flights(conn, c: TripConstraints, now: datetime) -> list[dict]:
     """Convenience: only the physically viable flights."""
     return [f for f, fails in find_candidates(conn, c, now) if not fails]
+
+
+def flight_violations(f: dict, c: TripConstraints, now: datetime) -> list[ConstraintCheck]:
+    """Mandatory-requirement violations of a flight an employee already holds (seat count / departed state are irrelevant)."""
+    fails = [x for x in hard_failures(f, c, now) if x.code not in ("sold_out", "already_departed")]
+    if c.departure_date and f["departure_time"][:10] != c.departure_date:
+        fails.append(ConstraintCheck(code="departure_date_changed", threshold=c.departure_date, actual=f["departure_time"][:10],
+                                     explanation=f"The flight now departs on {f['departure_time'][:10]}, not the required {c.departure_date}."))
+    return fails

@@ -34,7 +34,8 @@ def list_threads(conn) -> list[dict]:
                th.trip_id, t.status AS trip_status,
                (SELECT substr(replace(m.body, char(10), ' '), 1, 120) FROM messages m
                   WHERE m.thread_id = th.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS latest_message_preview,
-               (SELECT MAX(m.created_at) FROM messages m WHERE m.thread_id = th.id) AS latest_message_at
+               (SELECT MAX(m.created_at) FROM messages m WHERE m.thread_id = th.id) AS latest_message_at,
+               EXISTS(SELECT 1 FROM recoveries r WHERE r.trip_id = th.trip_id AND r.status = 'open') AS disrupted
         FROM threads th
         JOIN employees e ON e.id = th.employee_id
         LEFT JOIN trips t ON t.id = th.trip_id
@@ -58,6 +59,8 @@ def get_trip(conn, trip_id: int) -> dict | None:
         b["change"] = json.loads(b.pop("change_json")) if b.get("change_json") else None
     trip["bookings"] = history
     trip["booking"] = next((b for b in history if b["status"] == "confirmed"), None)
+    trip["recoveries"] = fetch_all(conn, "SELECT r.*, d.type AS event_type, d.delay_minutes FROM recoveries r JOIN disruptions d ON d.id = r.disruption_id "
+                                         "WHERE r.trip_id = ? ORDER BY r.id", (trip_id,))
     trip["approvals"] = [_approval_detail(conn, a) for a in fetch_all(conn, "SELECT * FROM approvals WHERE trip_id = ? ORDER BY id", (trip_id,))]
     return trip
 

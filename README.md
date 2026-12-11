@@ -24,6 +24,19 @@ Stack: FastAPI/Pydantic, React/Vite/TypeScript, SQLite (plain parameterized SQL,
 - **Database upgrade:** on first start the `bookings`/`approvals` tables are rebuilt in place (rows preserved) and a backup
   `travel_agent.pre-sprint4.db` is written next to the database.
 
+## Flight disruptions (Sprint 5)
+
+- **Simulate an event:** click **✈ Flight Ops** in the inbox header (or `POST /api/flight-events {event_id, flight_id, type: "cancellation"|"delay", delay_minutes}`).
+  `handle_flight_disruption()` is idempotent on `event_id`, updates the flight (a delay shifts departure and arrival together,
+  offsets preserved), finds every confirmed reservation on it, and proactively emails each traveler in their existing thread.
+- **Impact:** cancelled flight -> recovery case; delay that breaks a mandatory requirement (arrival deadline, departure window/date) -> recovery
+  case; delay that still satisfies everything -> schedule-update email only. Stale proposals/pending approvals for the flight are voided.
+- **Recovery:** replacements are evaluated with the normal search/policy/ranking services in `disruption_replacement` mode (no advance-booking
+  rule, rebooking-cost rule against the original fare) for as long as the case is open, including later email turns and manager approvals.
+  Nothing is rebooked without the employee's explicit reply; approval-required options need the employee's authorization first.
+- **Cancelled flights:** the booking record stays, but it is described as not usable, and its seats are not restored to inventory.
+- **Demo:** Flight Ops -> cancel VS 4 (Elena Petrova) -> read her thread -> reply "Please book the first alternative."
+
 ## Configure the LLM
 
 Put your key in `.env` at the repo root (already created, gitignored; see `.env.example`):
@@ -114,6 +127,19 @@ Workflow: `POST /api/threads/{id}/emails {body}` and `POST /api/threads {employe
   manager email), the action stands, the failure is shown in the UI, and **Retry** re-composes without repeating any booking or approval.
 - **Database upgrade:** on first start the `bookings`/`approvals` tables are rebuilt in place (rows preserved) and a backup
   `travel_agent.pre-sprint4.db` is written next to the database.
+
+## Flight disruptions (Sprint 5)
+
+- **Simulate an event:** click **✈ Flight Ops** in the inbox header (or `POST /api/flight-events {event_id, flight_id, type: "cancellation"|"delay", delay_minutes}`).
+  `handle_flight_disruption()` is idempotent on `event_id`, updates the flight (a delay shifts departure and arrival together,
+  offsets preserved), finds every confirmed reservation on it, and proactively emails each traveler in their existing thread.
+- **Impact:** cancelled flight -> recovery case; delay that breaks a mandatory requirement (arrival deadline, departure window/date) -> recovery
+  case; delay that still satisfies everything -> schedule-update email only. Stale proposals/pending approvals for the flight are voided.
+- **Recovery:** replacements are evaluated with the normal search/policy/ranking services in `disruption_replacement` mode (no advance-booking
+  rule, rebooking-cost rule against the original fare) for as long as the case is open, including later email turns and manager approvals.
+  Nothing is rebooked without the employee's explicit reply; approval-required options need the employee's authorization first.
+- **Cancelled flights:** the booking record stays, but it is described as not usable, and its seats are not restored to inventory.
+- **Demo:** Flight Ops -> cancel VS 4 (Elena Petrova) -> read her thread -> reply "Please book the first alternative."
 
 ## Config
 

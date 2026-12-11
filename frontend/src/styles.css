@@ -88,3 +88,8 @@ dl { margin: 0; }
 .mgr-buttons .approve { background: #16a34a; color: #fff; border-color: #16a34a; } .mgr-buttons .reject { background: #dc2626; color: #fff; border-color: #dc2626; }
 .mgr-buttons button:disabled, .mgr-custom button:disabled { opacity: .5; cursor: default; }
 .mgr-custom { display: flex; flex-direction: column; gap: 4px; } .mgr-custom select, .mgr-custom textarea { font: inherit; font-size: 12px; padding: 4px; }
+
+.badge-disrupted { background: #fee2e2; color: #991b1b; }
+.head-btns { margin-left: auto; display: flex; gap: 6px; } .head-btns .new-btn { margin-left: 0; }
+.bad { color: #b91c1c; } .warn { color: #b45309; }
+.dialog label.inline { flex-direction: row; align-items: center; gap: 6px; } .radios { display: flex; gap: 16px; align-items: center; font-size: 13px; }

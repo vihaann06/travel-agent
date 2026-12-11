@@ -78,6 +78,22 @@ class Approval(BaseModel):
     executed_booking_id: int | None = None
 
 
+class Recovery(BaseModel):
+    id: int
+    disruption_id: int
+    trip_id: int
+    booking_id: int
+    flight_id: int
+    impact: Literal["cancelled", "delay_violates_constraints"]
+    status: Literal["open", "resolved", "closed"]
+    resolution: str | None = None
+    resolution_booking_id: int | None = None
+    created_at: str
+    closed_at: str | None = None
+    event_type: str | None = None
+    delay_minutes: int | None = None
+
+
 class ManagerEmail(BaseModel):
     subject: str
     body: str
@@ -116,6 +132,7 @@ class TripDetail(Trip):
     manager: Employee | None
     booking: Booking | None           # the currently confirmed reservation, if any
     bookings: list[Booking] = []      # full history: confirmed, replaced, cancelled
+    recoveries: list[Recovery] = []   # flight-disruption cases for this trip
     approvals: list[ApprovalDetail]
 
 
@@ -128,6 +145,7 @@ class ThreadSummary(BaseModel):
     trip_status: TripStatus | None
     latest_message_preview: str | None
     latest_message_at: str | None
+    disrupted: bool = False   # an open flight-disruption recovery exists
 
 
 class ThreadDetail(BaseModel):
@@ -274,3 +292,7 @@ class CommunicationOut(BaseModel):
     approval_id: int | None
     created_at: str
     sent_at: str | None
+
+
+class FlightOps(Flight):
+    active_reservations: int

@@ -59,8 +59,8 @@ def _atomic(conn):
 
 def _restore_seat(conn, flight_id: int, now: datetime) -> bool:
     """Give a seat back unless the flight has already departed."""
-    f = fetch_one(conn, "SELECT departure_time FROM flights WHERE id = ?", (flight_id,))
-    if f and parse_dt(f["departure_time"]) > now:
+    f = fetch_one(conn, "SELECT departure_time, status FROM flights WHERE id = ?", (flight_id,))
+    if f and f["status"] != "cancelled" and parse_dt(f["departure_time"]) > now:  # a cancelled flight's seats are not operational inventory
         conn.execute("UPDATE flights SET available_seats = available_seats + 1 WHERE id = ?", (flight_id,))
         return True
     return False
@@ -157,9 +157,12 @@ def replace_booking(conn, trip_id: int, flight_id: int, now: datetime, *, expect
             price = fetch_one(conn, "SELECT price FROM flights WHERE id = ?", (flight_id,))["price"]
             new_cents = to_cents(price)
             conn.execute("UPDATE bookings SET status = 'replaced', closed_at = ? WHERE id = ? AND status = 'confirmed'", (_iso(now), expected_booking_id))
+            rec = fetch_one(conn, "SELECT * FROM recoveries WHERE trip_id = ? AND booking_id = ? AND status = 'open'", (trip_id, expected_booking_id))
             change = {"original_booking_id": expected_booking_id, "original_flight_id": original["flight_id"], "replacement_flight_id": flight_id,
                       "original_fare_cents": orig_cents, "new_fare_cents": new_cents, "incremental_cost_cents": new_cents - orig_cents,
                       "approval_id": approval["id"] if approval else None}
+            if rec:  # involuntary replacement: record the link to the disruption
+                change |= {"disruption_id": rec["disruption_id"], "recovery_id": rec["id"], "involuntary": True}
             new_id = execute(conn, "INSERT INTO bookings (trip_id, flight_id, booked_price, status, created_at, replaces_booking_id, change_json) "
                                    "VALUES (?, ?, ?, 'confirmed', ?, ?, ?)", (trip_id, flight_id, price, _iso(now), expected_booking_id, json.dumps(change)))
             conn.execute("UPDATE bookings SET replaced_by_booking_id = ? WHERE id = ?", (new_id, expected_booking_id))
@@ -168,6 +171,9 @@ def replace_booking(conn, trip_id: int, flight_id: int, now: datetime, *, expect
             conn.execute("UPDATE trips SET status = 'booked', updated_at = ? WHERE id = ?", (_iso(now), trip_id))
             if approval:
                 conn.execute("UPDATE approvals SET executed_booking_id = ? WHERE id = ?", (new_id, approval["id"]))
+            if rec:
+                conn.execute("UPDATE recoveries SET status = 'resolved', resolution = 'replaced', resolution_booking_id = ?, closed_at = ? WHERE id = ?",
+                             (new_id, _iso(now), rec["id"]))
             record_event(conn, "booking.replaced", {"trip_id": trip_id, "booking_id": new_id, "trip_revision": trip["revision"], **change}, _iso(now))
     except _Abort as a:
         a.result.original_booking_id = expected_booking_id
@@ -210,6 +216,7 @@ def cancel_trip(conn, trip_id: int, now: datetime) -> CancelResult:
                 record_event(conn, "booking.cancelled", {"trip_id": trip_id, "booking_id": active["id"], "flight_id": active["flight_id"],
                                                          "refund_cents": res.refund_cents, "seat_restored": res.seat_restored}, _iso(now))
             res.invalidated_approval_ids = invalidate_pending_approvals(conn, trip_id, "trip_cancelled", now)
+            conn.execute("UPDATE recoveries SET status = 'closed', resolution = 'trip_cancelled', closed_at = ? WHERE trip_id = ? AND status = 'open'", (_iso(now), trip_id))
             # revision bump also makes every stored proposal stale
             conn.execute("UPDATE trips SET status = 'cancelled', revision = revision + 1, updated_at = ? WHERE id = ?", (_iso(now), trip_id))
             record_event(conn, "trip.cancelled", {"trip_id": trip_id, "had_booking": bool(active)}, _iso(now))

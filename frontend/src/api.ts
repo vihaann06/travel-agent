@@ -1,4 +1,4 @@
-import type { Communication, Employee, ManagerResult, OptionsResult, ThreadDetail, ThreadSummary, TripEvent, WorkflowResult } from "./types";
+import type { Communication, DisruptionResult, FlightOps, Employee, ManagerResult, OptionsResult, ThreadDetail, ThreadSummary, TripEvent, WorkflowResult } from "./types";
 
 export class ApiError extends Error {}
 
@@ -32,3 +32,9 @@ export const sendManagerEmail = (sender: string, body: string, trip_id: number) 
   post<ManagerResult>("/api/manager-emails", { sender, body, trip_id });
 export const fetchCommunications = (tripId: number) => request<Communication[]>(`/api/trips/${tripId}/communications`);
 export const retryCommunication = (id: number) => post<{ communication_id: number; status: string }>(`/api/communications/${id}/retry`, {});
+export const fetchFlightOps = () => request<FlightOps[]>("/api/flight-operations");
+export const sendFlightEvent = (flight_id: number, type: "cancellation" | "delay", delay_minutes?: number) =>
+  post<DisruptionResult>("/api/flight-events", {
+    event_id: `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, flight_id, type,
+    occurred_at: new Date().toISOString(), delay_minutes: type === "delay" ? delay_minutes : null,
+  });

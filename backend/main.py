@@ -9,6 +9,7 @@ from . import models
 from .database import fetch_all, fetch_one, get_db
 from .seed import seed_if_empty
 from .services import llm, queries
+from .services.disruptions import DisruptionEvent, DisruptionResult, handle_flight_disruption
 from .services.workflow import (CommunicationResult, ManagerResult, WorkflowError, WorkflowResult, handle_incoming_email,
                                 handle_manager_email, retry_communication)
 from .services.options import evaluate_trip_options
@@ -69,7 +70,7 @@ def trip(trip_id: int):
 
 
 @app.get("/api/trips/{trip_id}/options", response_model=models.OptionsResult)
-def trip_options(trip_id: int, mode: models.BookingMode = "new_booking"):
+def trip_options(trip_id: int, mode: models.BookingMode | None = None):
     """Read-only: search, policy evaluation and ranking for the trip's current constraints."""
     with get_db() as conn:
         result = evaluate_trip_options(conn, trip_id, mode=mode)
@@ -139,6 +140,20 @@ def trip_communications(trip_id: int):
     with get_db() as conn:
         return fetch_all(conn, "SELECT id, kind, status, error, recipient, approval_id, created_at, sent_at FROM communications "
                                "WHERE trip_id = ? ORDER BY id", (trip_id,))
+
+
+@app.post("/api/flight-events", response_model=DisruptionResult)
+def flight_event(event: DisruptionEvent):
+    """Simulated provider webhook: flight cancellation or delay. Idempotent on event_id."""
+    return handle_flight_disruption(event)
+
+
+@app.get("/api/flight-operations", response_model=list[models.FlightOps])
+def flight_operations():
+    """Flights with their number of active (confirmed) reservations, for the Flight Operations dialog."""
+    with get_db() as conn:
+        return fetch_all(conn, """SELECT f.*, (SELECT COUNT(*) FROM bookings b WHERE b.flight_id = f.id AND b.status = 'confirmed') AS active_reservations
+                                  FROM flights f ORDER BY f.departure_time, f.id""")
 
 
 @app.get("/api/employees", response_model=list[models.Employee])

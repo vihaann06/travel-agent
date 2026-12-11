@@ -40,11 +40,11 @@ export interface TripDetail {
   departure_date: string | null; arrival_before: string | null; cabin_preference: Cabin | null;
   preferences: Record<string, unknown>; status: string; revision: number;
   created_at: string; updated_at: string; thread_id: number | null;
-  employee: Employee; manager: Employee | null; booking: Booking | null; bookings: Booking[]; approvals: Approval[];
+  employee: Employee; manager: Employee | null; booking: Booking | null; bookings: Booking[]; approvals: Approval[]; recoveries: Recovery[];
 }
 export interface ThreadSummary {
   id: number; subject: string; employee_id: number; employee_name: string; trip_id: number | null;
-  trip_status: string | null; latest_message_preview: string | null; latest_message_at: string | null;
+  trip_status: string | null; latest_message_preview: string | null; latest_message_at: string | null; disrupted: boolean;
 }
 export interface ThreadDetail {
   id: number; subject: string; created_at: string; employee: Employee;
@@ -80,3 +80,21 @@ export interface WorkflowResult {
   action: string; duplicate: boolean; booking_id: number | null; approval_id: number | null; outbox_ids: number[];
 }
 export interface TripEvent { id: number; event_type: string; created_at: string; payload: Record<string, any> }
+
+// ---- Sprint 5
+export interface Recovery {
+  id: number; disruption_id: number; trip_id: number; booking_id: number; flight_id: number;
+  impact: "cancelled" | "delay_violates_constraints"; status: "open" | "resolved" | "closed";
+  resolution: string | null; resolution_booking_id: number | null; created_at: string; closed_at: string | null;
+  event_type: string | null; delay_minutes: number | null;
+}
+export interface FlightOps extends Flight { active_reservations: number }
+export interface AffectedTrip {
+  trip_id: number; thread_id: number; employee_name: string; booking_id: number; impact: string; action: string | null;
+  recovery_id: number | null; communication_id: number | null; notified: boolean; error: string | null;
+}
+export interface DisruptionResult {
+  event_id: string; duplicate: boolean; flight_id: number; flight_number: string; type: string; flight_status: string;
+  affected_count: number; notified_count: number; failed_notifications: number; recoveries_started: number; schedule_updates: number;
+  proposals_invalidated: number; approvals_invalidated: number; affected_trips: AffectedTrip[];
+}

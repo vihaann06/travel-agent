@@ -25,7 +25,7 @@ from . import approvals as approval_service
 from . import booking as booking_service
 from . import llm, queries
 from .airports import airport_tz, fmt_local, hm, load_airports, parse_dt, usd
-from .flight_search import missing_fields, trip_constraints
+from .flight_search import flight_violations, missing_fields, trip_constraints
 from .options import evaluate_trip_options
 
 AGENT_EMAIL = "travel@acme-corp.example"
@@ -80,7 +80,7 @@ def flight_view(f: dict) -> dict:
     return {"flight_id": f["id"], "airline": f["airline"], "flight_number": f["flight_number"],
             "route": f"{f['origin']} -> {f['destination']}", "departs": fmt_local(parse_dt(f["departure_time"])),
             "arrives": fmt_local(parse_dt(f["arrival_time"])), "duration": hm(f["duration_minutes"]),
-            "cabin": f["cabin"], "price_usd": usd(round(f["price"] * 100))}
+            "cabin": f["cabin"], "price_usd": usd(round(f["price"] * 100)), "operational_status": f.get("status", "scheduled")}
 
 
 def usd_signed(cents: int) -> str:
@@ -111,7 +111,7 @@ def _history(conn, thread_id: int, exclude_id: int | None = None, limit: int = 8
 
 
 def latest_proposal(conn, trip_id: int) -> dict | None:
-    row = fetch_one(conn, "SELECT * FROM proposals WHERE trip_id = ? ORDER BY id DESC LIMIT 1", (trip_id,))
+    row = fetch_one(conn, "SELECT * FROM proposals WHERE trip_id = ? AND invalidated_reason IS NULL ORDER BY id DESC LIMIT 1", (trip_id,))
     if row:
         row["flight_ids"] = json.loads(row.pop("flight_ids_json"))
     return row
@@ -237,8 +237,31 @@ def _reservation_view(conn, trip_id: int) -> dict | None:
     b = fetch_one(conn, "SELECT * FROM bookings WHERE trip_id = ? AND status = 'confirmed'", (trip_id,))
     if not b:
         return None
-    return {"booking_id": b["id"], "status": "confirmed", "paid_usd": usd(round(b["booked_price"] * 100)),
-            "flight": flight_view(queries.get_flight(conn, b["flight_id"]))}
+    f = queries.get_flight(conn, b["flight_id"])
+    usable = f["status"] != "cancelled"
+    return {"booking_id": b["id"], "status": "confirmed" if usable else "flight_cancelled_reservation_not_usable", "usable": usable,
+            "paid_usd": usd(round(b["booked_price"] * 100)), "flight": flight_view(f)}
+
+
+def _open_recovery(conn, trip_id: int) -> dict | None:
+    return fetch_one(conn, "SELECT * FROM recoveries WHERE trip_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1", (trip_id,))
+
+
+def disruption_info(conn, rec: dict) -> dict:
+    """Verified facts about a disruption recovery case, for emails and for the interpreter."""
+    d = fetch_one(conn, "SELECT * FROM disruptions WHERE id = ?", (rec["disruption_id"],))
+    before, after = json.loads(d["before_json"]), json.loads(d["after_json"])
+    f = queries.get_flight(conn, rec["flight_id"])
+    info = {"recovery_id": rec["id"], "recovery_status": rec["status"], "resolution": rec["resolution"], "event_type": d["type"],
+            "impact_on_traveler": rec["impact"], "original_flight": flight_view(f), "flight_operational_status": f["status"],
+            "original_flight_usable": f["status"] != "cancelled",
+            "previous_departure": fmt_local(parse_dt(before["departure_time"])), "previous_arrival": fmt_local(parse_dt(before["arrival_time"])),
+            "involuntary_replacement": True,
+            "advance_booking_rule": "waived for this involuntary replacement; all other policies still apply"}
+    if d["type"] == "delay":
+        info |= {"delay_minutes": d["delay_minutes"], "new_departure": fmt_local(parse_dt(after["departure_time"])),
+                 "new_arrival": fmt_local(parse_dt(after["arrival_time"]))}
+    return info
 
 
 def _propose(conn, trip: dict, evs: list[FlightEvaluation], now: datetime) -> list[dict]:
@@ -265,6 +288,9 @@ def _confirmed(conn, res, current, approved_by: str | None = None) -> Decision:
     if res.original_booking_id:
         orig = queries.get_flight(conn, res.original_flight_id)
         extras["is_replacement"] = True
+        if res.details.get("recovery_id"):
+            rec = fetch_one(conn, "SELECT * FROM recoveries WHERE id = ?", (res.details["recovery_id"],))
+            extras["disruption"] = disruption_info(conn, rec)
         extras["replacement"] = {"original_flight": flight_view(orig), "original_fare": usd(res.original_price_cents),
                                  "new_fare": usd(res.price_cents), "incremental_cost": usd_signed(res.incremental_cost_cents),
                                  "original_reservation_status": "replaced (no longer active)"}
@@ -364,8 +390,17 @@ def decide_and_execute(conn, thread: dict, emp: dict, interp: llm.EmailInterpret
         return Decision("clarify_request", base | {"issues": issues, "missing_fields": missing_fields(trip_constraints(trip)), "trip": trip_state(trip)})
     if interp.intent == "unclear" and not changes and not interp.selected_flight_id:
         return Decision("clarify_request", base | {"issues": ["The request was unclear."], "trip": trip_state(trip)})
-    if current and not (changes or interp.selected_flight_id or interp.authorizes_booking
-                        or interp.intent in ("modify_trip", "select_flight", "confirm_booking", "new_trip")):
+    rec = _open_recovery(conn, trip_id)
+    if rec and rec["impact"] == "delay_violates_constraints":
+        flight_now = queries.get_flight(conn, rec["flight_id"])
+        still_violates = flight_violations(flight_now, trip_constraints(trip), now)
+        if interp.accepts_disrupted_flight or (rev_changed and not still_violates and not (interp.authorizes_booking or interp.selected_flight_id)):
+            resolution = "kept_delayed_flight" if interp.accepts_disrupted_flight else "constraints_adjusted"
+            conn.execute("UPDATE recoveries SET status = 'resolved', resolution = ?, closed_at = ? WHERE id = ?", (resolution, _iso(now), rec["id"]))
+            record_event(conn, "disruption.resolved", {"trip_id": trip_id, "recovery_id": rec["id"], "resolution": resolution}, _iso(now))
+            return Decision("disruption_resolved_keep_flight", base | {"disruption": disruption_info(conn, fetch_one(conn, "SELECT * FROM recoveries WHERE id = ?", (rec["id"],)))})
+    if current and not rec and not (changes or interp.selected_flight_id or interp.authorizes_booking
+                                    or interp.intent in ("modify_trip", "select_flight", "confirm_booking", "new_trip")):
         return Decision("booked_trip_status", base)
 
     result = evaluate_trip_options(conn, trip_id, now=now)  # includes the existing reservation (fare + incremental cost) automatically
@@ -387,12 +422,14 @@ def decide_and_execute(conn, thread: dict, emp: dict, interp: llm.EmailInterpret
 
     if problem:
         pool = result.compliant_options or result.approval_options
-        return Decision("clarify_selection", common | {"options": _propose(conn, trip, pool[:3], now) if pool else [], "notes": [problem]})
+        return Decision("clarify_selection", common | {"options": _propose(conn, trip, pool[:3], now) if pool else [], "notes": [problem],
+                                                         "required_next_action": "Nothing has been booked or changed. Explain briefly why the selection could not be used (if the constraints changed or the option is no longer valid, say the options were refreshed), list the options, and ask the employee to reply with the option number and an explicit instruction to book it."})
     if selected is not None and current and selected == current["flight_id"]:
         return Decision("booked_trip_status", base | {"notes": ["The selected flight is the one already booked."]})
     if selected is None and interp.intent in ("select_flight", "confirm_booking") and valid_prop and len(valid_prop["flight_ids"]) > 1 \
             and not interp.authorizes_booking:
-        return Decision("clarify_selection", common | {"options": _proposal_views(conn, valid_prop), "notes": ["which_option_unclear"]})
+        return Decision("clarify_selection", common | {"options": _proposal_views(conn, valid_prop), "notes": ["which_option_unclear"],
+                                                         "required_next_action": "Nothing has been booked. Ask which option number the employee wants and to confirm explicitly that they want it booked."})
 
     if selected is not None:
         ev = _find(result, selected)
@@ -432,6 +469,9 @@ def _context(conn, action: str, thread: dict, recipient: dict, role: str, trip_i
     ctx = {"action": action, "recipient": {"name": recipient["name"], "email": recipient["email"], "role": role},
            "thread_subject": thread["subject"], "current_time": _iso(now),
            "trip": trip_state(queries.get_trip(conn, trip_id)), **extras, "required_text": list(required)}
+    rec = _open_recovery(conn, trip_id)
+    if rec and "disruption" not in extras:
+        ctx["disruption"] = disruption_info(conn, rec)
     if role == "employee":
         ctx["current_reservation"] = _reservation_view(conn, trip_id)
         ctx["conversation_tail"] = _history(conn, thread["id"], limit=6)

@@ -152,10 +152,13 @@ def evaluate_options(conn: sqlite3.Connection, c: TripConstraints, *, now: datet
         reasons=reasons, filtering_reasons=filtering)
 
 
-def evaluate_trip_options(conn: sqlite3.Connection, trip_id: int, *, mode: str = "new_booking", **kw) -> OptionsResult | None:
+def evaluate_trip_options(conn: sqlite3.Connection, trip_id: int, *, mode: str | None = None, **kw) -> OptionsResult | None:
+    """mode=None picks disruption_replacement while the trip has an open disruption recovery, else new_booking."""
     trip = queries.get_trip(conn, trip_id)
     if not trip:
         return None
+    if mode is None:
+        mode = "disruption_replacement" if fetch_one(conn, "SELECT id FROM recoveries WHERE trip_id = ? AND status = 'open'", (trip_id,)) else "new_booking"
     b = fetch_one(conn, "SELECT * FROM bookings WHERE trip_id = ? AND status = 'confirmed'", (trip_id,))
     return evaluate_options(conn, trip_constraints(trip), mode=mode, existing_booking=b,
                             trip_id=trip_id, trip_revision=trip["revision"], **kw)

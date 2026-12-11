@@ -36,11 +36,12 @@ def env(tmp_path, monkeypatch):
 
 
 def interp(intent="provide_information", updates=None, hard=None, soft=None, removed=(), authorizes=False, selected=None,
-           authorizes_cancellation=False, date_certainty="specific"):
+           authorizes_cancellation=False, date_certainty="specific", accepts_disrupted_flight=False):
     return EmailInterpretation(intent=intent, constraint_updates=ConstraintUpdates(**(updates or {})),
                                hard_requirements=HardRequirements(**(hard or {})), soft_preferences=SoftPreferences(**(soft or {})),
                                removed_constraints=list(removed), authorizes_booking=authorizes, selected_flight_id=selected, summary="t",
-                               authorizes_cancellation=authorizes_cancellation, date_certainty=date_certainty)
+                               authorizes_cancellation=authorizes_cancellation, date_certainty=date_certainty,
+                               accepts_disrupted_flight=accepts_disrupted_flight)
 
 
 def q(sql, *p):

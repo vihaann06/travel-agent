@@ -113,7 +113,8 @@ CREATE TABLE IF NOT EXISTS proposals (
     trip_id INTEGER NOT NULL REFERENCES trips(id),
     trip_revision INTEGER NOT NULL,
     flight_ids_json TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    invalidated_reason TEXT
 );
 
 -- Simulated outbound email that is not part of an employee thread (e.g. manager approval requests).
@@ -147,6 +148,36 @@ CREATE TABLE IF NOT EXISTS communications (
     sent_at TEXT
 );
 
+-- External flight events (simulated provider). event_id is the idempotency key. before/after hold the flight's status and times.
+CREATE TABLE IF NOT EXISTS disruptions (
+    id INTEGER PRIMARY KEY,
+    event_id TEXT NOT NULL UNIQUE,
+    flight_id INTEGER NOT NULL REFERENCES flights(id),
+    type TEXT NOT NULL CHECK (type IN ('cancellation','delay')),
+    delay_minutes INTEGER,
+    occurred_at TEXT NOT NULL,
+    received_at TEXT NOT NULL,
+    before_json TEXT NOT NULL,
+    after_json TEXT NOT NULL,
+    result_json TEXT
+);
+
+-- A recovery case: an active reservation whose flight was disrupted. While open, replacements for the trip are evaluated as
+-- involuntary disruption replacements (no advance-booking rule) across email turns and manager approvals.
+CREATE TABLE IF NOT EXISTS recoveries (
+    id INTEGER PRIMARY KEY,
+    disruption_id INTEGER NOT NULL REFERENCES disruptions(id),
+    trip_id INTEGER NOT NULL REFERENCES trips(id),
+    booking_id INTEGER NOT NULL REFERENCES bookings(id),
+    flight_id INTEGER NOT NULL REFERENCES flights(id),
+    impact TEXT NOT NULL CHECK (impact IN ('cancelled','delay_violates_constraints')),
+    status TEXT NOT NULL CHECK (status IN ('open','resolved','closed')),
+    resolution TEXT,
+    resolution_booking_id INTEGER REFERENCES bookings(id),
+    created_at TEXT NOT NULL,
+    closed_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY,
     event_type TEXT NOT NULL,
@@ -158,6 +189,7 @@ CREATE TABLE IF NOT EXISTS events (
 
 POST_SCHEMA = """
 CREATE UNIQUE INDEX IF NOT EXISTS uq_bookings_active_trip ON bookings(trip_id) WHERE status = 'confirmed';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_recoveries_open ON recoveries(booking_id) WHERE status = 'open';
 CREATE UNIQUE INDEX IF NOT EXISTS uq_approvals_pending ON approvals(trip_id, trip_revision, flight_id, approver_id) WHERE status = 'pending';
 """
 
@@ -251,6 +283,8 @@ def init_db() -> None:
         for col in ("external_id", "subject"):
             if col not in cols:
                 conn.execute(f"ALTER TABLE messages ADD COLUMN {col} TEXT")
+        if "invalidated_reason" not in {r["name"] for r in conn.execute("PRAGMA table_info(proposals)")}:
+            conn.execute("ALTER TABLE proposals ADD COLUMN invalidated_reason TEXT")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_external ON messages(external_id) WHERE external_id IS NOT NULL")
 
 

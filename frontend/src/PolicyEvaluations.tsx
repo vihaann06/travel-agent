@@ -71,6 +71,7 @@ export default function PolicyEvaluations({ tripId, version }: { tripId: number;
         {data.reference_fare && <p>Reference fare: {cents(data.reference_fare.price_cents)}{data.reference_fare.basis === "cheapest_viable_fallback" && " (fallback, no cabin-compliant flight)"}</p>}
         {exception && <ul>{data.reasons.filter((r) => r.code.startsWith("best_candidate")).map((r) => <li key={r.code}>{r.message}</li>)}</ul>}
       </div>
+      {data.mode === "disruption_replacement" && <p className="muted">Involuntary disruption replacement: the advance-booking rule is waived; all other policies apply.</p>}
       {data.mode && data.existing_booking && <p className="muted">Compared with the existing booking ({cents(data.existing_booking.booked_price_cents)}).</p>}
       {top.map((ev) => (
         <FlightCard key={ev.flight.id} ev={ev}
